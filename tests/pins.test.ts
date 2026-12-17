@@ -5,10 +5,13 @@ import {
   addBox,
   addPin,
   addSpotlight,
+  addTextLabel,
   deleteAnnotation,
   getNumberedItems,
   movePin,
+  movePointAnnotation,
   updateAnnotationNote,
+  updateTextLabel,
 } from '../src/shared/pins';
 import type { Annotation } from '../src/shared/types';
 
@@ -87,5 +90,18 @@ describe('pin & annotation management', () => {
       ['p1', 1],
       ['p2', 2],
     ]);
+  });
+
+  it('adds, updates, and moves text labels without affecting pin numbering', () => {
+    let list: Annotation[] = [];
+    list = addPin(list, { x: 0.2, y: 0.2, color: '#F43F5E', id: 'p1' }).annotations;
+    list = addTextLabel(list, { x: 0.4, y: 0.5, color: '#6366F1', id: 't1' }).annotations;
+    list = updateTextLabel(list, 't1', 'Check padding');
+    list = movePointAnnotation(list, 't1', 0.6, 0.7);
+
+    const lbl = list.find((a) => a.id === 't1');
+    expect(lbl?.kind === 'text' && lbl.text).toBe('Check padding');
+    expect(lbl?.kind === 'text' && lbl.x).toBe(0.6);
+    expect(getNumberedItems(list).map((p) => p.number)).toEqual([1]);
   });
 });

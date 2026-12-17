@@ -5,6 +5,7 @@ import {
   Loader2,
   Minus,
   Moon,
+  Pin,
   Plus,
   RotateCcw,
   ScanText,
@@ -20,10 +21,12 @@ interface ToolbarProps {
   hasAnnotations: boolean;
   isComparing: boolean;
   isRunningOcr: boolean;
+  isFloating: boolean;
   onGoHome: () => void;
   onClearAnnotations: () => void;
   onToggleCompare: () => void;
   onRunOcr: () => void;
+  onToggleFloat: () => void;
   zoom: number | 'fit';
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -40,10 +43,12 @@ export function Toolbar({
   hasAnnotations,
   isComparing,
   isRunningOcr,
+  isFloating,
   onGoHome,
   onClearAnnotations,
   onToggleCompare,
   onRunOcr,
+  onToggleFloat,
   zoom,
   onZoomIn,
   onZoomOut,
@@ -198,6 +203,25 @@ export function Toolbar({
             >
               <Columns2 className="w-3.5 h-3.5" />
               <span>{isComparing ? 'Exit Compare' : 'Compare'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleFloat}
+              title={
+                isFloating
+                  ? 'Unpin window from floating on top'
+                  : 'Keep PinSnap floating above all other windows'
+              }
+              className="flex items-center gap-1 h-7 px-2 rounded-md text-[12px] font-medium border transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/8"
+              style={{
+                backgroundColor: isFloating ? '#F43F5E1E' : 'var(--surface-elevated)',
+                borderColor: isFloating ? '#F43F5E' : 'var(--border-subtle)',
+                color: isFloating ? '#F43F5E' : 'var(--text-primary)',
+              }}
+            >
+              <Pin className="w-3.5 h-3.5" />
+              <span>{isFloating ? 'Pinned' : 'Float'}</span>
             </button>
 
             <button

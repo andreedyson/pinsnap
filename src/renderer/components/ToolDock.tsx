@@ -4,8 +4,10 @@ import {
   Droplets,
   Focus,
   MapPin,
+  Pipette,
   Redo2,
   Square,
+  Type,
   Undo2,
 } from 'lucide-react';
 import { ACCENT_COLORS, type AccentColor, type ToolType } from '@shared/types';
@@ -70,6 +72,20 @@ const TOOLS: {
     hint: 'Drag to select the region to keep, then click Apply Crop',
     Icon: Crop,
   },
+  {
+    id: 'text',
+    label: 'Text',
+    keyHint: 'T',
+    hint: 'Click anywhere on the screenshot to add a text label',
+    Icon: Type,
+  },
+  {
+    id: 'eyedropper',
+    label: 'Color',
+    keyHint: 'I',
+    hint: 'Hover and click any pixel to copy its #HEX color',
+    Icon: Pipette,
+  },
 ];
 
 export function ToolDock({
@@ -130,7 +146,10 @@ export function ToolDock({
         </div>
 
         {/* Show color swatches only for colored tools */}
-        {activeTool !== 'blur' && activeTool !== 'spotlight' && activeTool !== 'crop' && (
+        {activeTool !== 'blur' &&
+          activeTool !== 'spotlight' &&
+          activeTool !== 'crop' &&
+          activeTool !== 'eyedropper' && (
           <>
             <div className="w-px h-5" style={{ backgroundColor: 'var(--border-subtle)' }} />
             <div className="flex items-center gap-1.5 px-1">

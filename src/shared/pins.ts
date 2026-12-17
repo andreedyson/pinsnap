@@ -6,6 +6,7 @@ import type {
   BoxAnnotation,
   PinAnnotation,
   SpotlightAnnotation,
+  TextAnnotation,
 } from './types';
 
 let idCounter = 0;
@@ -145,6 +146,44 @@ export function addSpotlight(
     height: clamp01(params.height),
   };
   return { annotations: [...annotations, spotlight], spotlight };
+}
+
+export function addTextLabel(
+  annotations: Annotation[],
+  params: { x: number; y: number; color: AccentColor; text?: string; id?: string },
+): { annotations: Annotation[]; label: TextAnnotation } {
+  const label: TextAnnotation = {
+    id: params.id ?? createAnnotationId('txt'),
+    kind: 'text',
+    x: clamp01(params.x),
+    y: clamp01(params.y),
+    color: params.color,
+    text: params.text ?? '',
+  };
+  return { annotations: [...annotations, label], label };
+}
+
+export function updateTextLabel(
+  annotations: Annotation[],
+  id: string,
+  text: string,
+): Annotation[] {
+  return annotations.map((item) =>
+    item.id === id && item.kind === 'text' ? { ...item, text } : item,
+  );
+}
+
+export function movePointAnnotation(
+  annotations: Annotation[],
+  id: string,
+  x: number,
+  y: number,
+): Annotation[] {
+  return annotations.map((item) =>
+    item.id === id && (item.kind === 'pin' || item.kind === 'text')
+      ? { ...item, x: clamp01(x), y: clamp01(y) }
+      : item,
+  );
 }
 
 export function deleteAnnotation(annotations: Annotation[], id: string): Annotation[] {

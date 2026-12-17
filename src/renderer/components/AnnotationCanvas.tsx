@@ -27,6 +27,9 @@ interface AnnotationCanvasProps {
   onAddArrow: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   onAddBlur: (rect: { x: number; y: number; width: number; height: number }) => void;
   onAddSpotlight: (rect: { x: number; y: number; width: number; height: number }) => void;
+  onAddText: (x: number, y: number) => string;
+  onUpdateText: (id: string, text: string) => void;
+  onPickColorHex: (hex: string) => void;
   onApplyCrop: (rect: CropRect) => void;
   onDeleteAnnotation: (id: string) => void;
 }
@@ -61,15 +64,54 @@ export function AnnotationCanvas({
   onAddArrow,
   onAddBlur,
   onAddSpotlight,
+  onAddText,
+  onUpdateText,
+  onPickColorHex,
   onApplyCrop,
   onDeleteAnnotation,
 }: AnnotationCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const samplerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [containerSize, setContainerSize] = useState({ width: 800, height: 600 });
   const [draft, setDraft] = useState<DraftShape | null>(null);
   const [pendingCrop, setPendingCrop] = useState<CropRect | null>(null);
   const [draggingPinId, setDraggingPinId] = useState<string | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [hoverColor, setHoverColor] = useState<{ hex: string; x: number; y: number } | null>(null);
+
+  // Cache an offscreen 1:1 canvas whenever doc changes for 0ms Eyedropper sampling
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || doc.width;
+      c.height = img.naturalHeight || doc.height;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        samplerCanvasRef.current = c;
+      }
+    };
+    img.src = doc.dataUrl;
+  }, [doc.dataUrl, doc.width, doc.height]);
+
+  useEffect(() => {
+    if (activeTool !== 'eyedropper') {
+      setHoverColor(null);
+    }
+  }, [activeTool]);
+
+  const sampleHexAt = (nx: number, ny: number): string | null => {
+    const c = samplerCanvasRef.current;
+    if (!c) return null;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    const px = Math.min(c.width - 1, Math.max(0, Math.floor(nx * c.width)));
+    const py = Math.min(c.height - 1, Math.max(0, Math.floor(ny * c.height)));
+    const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
+    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  };
 
   // Clear pending crop if user switches away from crop tool
   useEffect(() => {
@@ -140,6 +182,18 @@ export function AnnotationCanvas({
       return;
     }
 
+    if (activeTool === 'text') {
+      const newId = onAddText(pt.x, pt.y);
+      setEditingTextId(newId);
+      return;
+    }
+
+    if (activeTool === 'eyedropper') {
+      const hex = sampleHexAt(pt.x, pt.y);
+      if (hex) onPickColorHex(hex);
+      return;
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
     setDraft({
       tool: activeTool,
@@ -151,6 +205,14 @@ export function AnnotationCanvas({
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeTool === 'eyedropper' && !draggingPinId) {
+      const pt = getNormalizedPoint(e.clientX, e.clientY);
+      const hex = sampleHexAt(pt.x, pt.y);
+      if (hex) {
+        setHoverColor({ hex, x: pt.x * displayW, y: pt.y * displayH });
+      }
+      return;
+    }
     if (draggingPinId) {
       const pt = getNormalizedPoint(e.clientX, e.clientY);
       onMovePin(draggingPinId, pt.x, pt.y, false);
@@ -194,7 +256,12 @@ export function AnnotationCanvas({
     setDraft(null);
   };
 
-  const cursorClass = activeTool === 'blur' ? 'cursor-cell' : 'cursor-crosshair';
+  const cursorClass =
+    activeTool === 'blur'
+      ? 'cursor-cell'
+      : activeTool === 'text'
+        ? 'cursor-text'
+        : 'cursor-crosshair';
 
   return (
     <div className="flex-1 h-full relative overflow-hidden">
@@ -211,6 +278,7 @@ export function AnnotationCanvas({
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
+          onPointerLeave={() => setHoverColor(null)}
           className={`relative rounded-lg overflow-visible shrink-0 transition-shadow ${cursorClass}`}
           style={{
             width: displayW,
@@ -561,6 +629,82 @@ export function AnnotationCanvas({
               </button>
             );
           })}
+
+          {/* Inline Editable & Draggable Text Labels */}
+          {annotations.map((ann) => {
+            if (ann.kind !== 'text') return null;
+            const isEditing = editingTextId === ann.id;
+            const isSelected = selectedId === ann.id;
+
+            return (
+              <div
+                key={ann.id}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onSelectChange(ann.id);
+                  if (!isEditing) {
+                    setDraggingPinId(ann.id);
+                    stageRef.current?.setPointerCapture(e.pointerId);
+                  }
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  setEditingTextId(ann.id);
+                }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 rounded-lg px-2.5 py-1 text-white text-[13px] font-semibold ring-2 ring-white shadow-lg cursor-grab active:cursor-grabbing"
+                style={{
+                  left: `${ann.x * 100}%`,
+                  top: `${ann.y * 100}%`,
+                  backgroundColor: ann.color,
+                  boxShadow: isSelected
+                    ? `0 0 0 3px rgba(255,255,255,0.9), 0 0 0 5px ${ann.color}`
+                    : '0 4px 12px rgba(0, 0, 0, 0.35)',
+                }}
+              >
+                {isEditing ? (
+                  <input
+                    autoFocus
+                    type="text"
+                    value={ann.text}
+                    placeholder="Type label…"
+                    size={Math.max(8, ann.text.length + 1)}
+                    onChange={(e) => onUpdateText(ann.id, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === 'Escape') {
+                        e.stopPropagation();
+                        setEditingTextId(null);
+                        if (!ann.text.trim()) onDeleteAnnotation(ann.id);
+                      }
+                    }}
+                    onBlur={() => {
+                      setEditingTextId(null);
+                      if (!ann.text.trim()) onDeleteAnnotation(ann.id);
+                    }}
+                    className="bg-transparent text-white placeholder:text-white/70 outline-none text-[13px] font-semibold select-text min-w-[70px]"
+                  />
+                ) : (
+                  <span className="whitespace-nowrap">{ann.text || 'Label'}</span>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Live Eyedropper Swatch Pill */}
+          {activeTool === 'eyedropper' && hoverColor && (
+            <div
+              className="absolute pointer-events-none z-30 flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#14171F]/95 border border-white/15 shadow-xl text-white text-[11.5px] font-mono tabular-nums"
+              style={{
+                left: Math.min(displayW - 96, hoverColor.x + 14),
+                top: Math.max(8, hoverColor.y - 34),
+              }}
+            >
+              <span
+                className="w-3.5 h-3.5 rounded-full ring-1 ring-white/80 shrink-0"
+                style={{ backgroundColor: hoverColor.hex }}
+              />
+              <span>{hoverColor.hex}</span>
+            </div>
+          )}
 
           {/* Draggable Numbered Pins */}
           {annotations.map((ann) => {

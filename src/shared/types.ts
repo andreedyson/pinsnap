@@ -1,4 +1,12 @@
-export type ToolType = 'pin' | 'box' | 'arrow' | 'blur' | 'spotlight' | 'crop';
+export type ToolType =
+  | 'pin'
+  | 'box'
+  | 'arrow'
+  | 'blur'
+  | 'spotlight'
+  | 'crop'
+  | 'text'
+  | 'eyedropper';
 
 export type AccentColor = '#F43F5E' | '#6366F1' | '#F59E0B' | '#10B981';
 
@@ -68,12 +76,23 @@ export interface SpotlightAnnotation {
   height: number;
 }
 
+export interface TextAnnotation {
+  id: string;
+  kind: 'text';
+  /** Normalized 0..1 anchor */
+  x: number;
+  y: number;
+  text: string;
+  color: AccentColor;
+}
+
 export type Annotation =
   | PinAnnotation
   | BoxAnnotation
   | ArrowAnnotation
   | BlurAnnotation
-  | SpotlightAnnotation;
+  | SpotlightAnnotation
+  | TextAnnotation;
 
 export interface ImageDocument {
   dataUrl: string;
@@ -92,6 +111,8 @@ export interface AppSettings {
   saveFolder: string;
   /** Maximum number of auto-saved pinsnap-*.png files to keep (0 = unlimited) */
   maxSavedExports: number;
+  /** Automatically launch PinSnap in the menu bar / tray on OS login */
+  openAtLogin: boolean;
 }
 
 export interface StorageStats {
@@ -181,7 +202,8 @@ export interface PinSnapAPI {
   annotateToastFile: (filePath: string) => Promise<void>;
   dismissToast: () => Promise<void>;
 
-  // Window controls (Windows custom titlebar)
+  // Window controls
+  setAlwaysOnTop: (enabled: boolean) => Promise<boolean>;
   windowMinimize: () => Promise<void>;
   windowMaximizeToggle: () => Promise<void>;
   windowClose: () => Promise<void>;

@@ -202,7 +202,41 @@ export async function renderAnnotatedPng(
     ctx.restore();
   }
 
-  // 5. Numbered Pins (drawn on top so they are always unobstructed)
+  // 5. Text Labels
+  for (const ann of annotations) {
+    if (ann.kind !== 'text' || !ann.text.trim()) continue;
+    const tx = ann.x * width;
+    const ty = ann.y * height;
+    const fontSize = Math.max(15, Math.min(28, Math.round(baseUnit * 0.85)));
+
+    ctx.save();
+    ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif`;
+    const metrics = ctx.measureText(ann.text);
+    const padX = Math.round(fontSize * 0.65);
+    const padY = Math.round(fontSize * 0.4);
+    const pillW = metrics.width + padX * 2;
+    const pillH = fontSize + padY * 2;
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.shadowBlur = 10 * scale;
+    ctx.shadowOffsetY = 3 * scale;
+
+    drawRoundedRect(ctx, tx - pillW / 2, ty - pillH / 2, pillW, pillH, 8 * scale);
+    ctx.fillStyle = ann.color;
+    ctx.fill();
+    ctx.lineWidth = 2 * scale;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke();
+
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ann.text, tx, ty + scale * 0.5);
+    ctx.restore();
+  }
+
+  // 6. Numbered Pins (drawn on top so they are always unobstructed)
   const pinRadius = Math.max(16, Math.min(34, baseUnit * 0.85));
   for (const ann of annotations) {
     if (ann.kind !== 'pin') continue;

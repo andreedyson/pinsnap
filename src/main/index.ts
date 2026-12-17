@@ -247,6 +247,13 @@ function setupIpcHandlers(): void {
     if (patch.maxSavedExports !== undefined || patch.saveFolder !== undefined) {
       pruneSavedExports(next);
     }
+    if (patch.openAtLogin !== undefined && app.isPackaged) {
+      try {
+        app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
+      } catch {
+        // Ignore OS login-item permission errors
+      }
+    }
     rebuildTrayMenu();
     return next;
   });
@@ -410,6 +417,13 @@ function setupIpcHandlers(): void {
 
   ipcMain.handle('toast:dismiss', () => {
     closeToastWindow();
+  });
+
+  ipcMain.handle('window:set-always-on-top', (_event, enabled: boolean) => {
+    const win = getMainWindow();
+    if (!win) return false;
+    win.setAlwaysOnTop(Boolean(enabled), 'floating');
+    return win.isAlwaysOnTop();
   });
 
   ipcMain.handle('window:minimize', () => {

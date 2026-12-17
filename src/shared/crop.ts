@@ -32,7 +32,7 @@ export function remapAnnotationsForCrop(
   const next: Annotation[] = [];
 
   for (const ann of annotations) {
-    if (ann.kind === 'pin') {
+    if (ann.kind === 'pin' || ann.kind === 'text') {
       const nx = remapX(ann.x, rect);
       const ny = remapY(ann.y, rect);
       if (nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1) {

@@ -6,9 +6,11 @@ import {
   addBox,
   addPin,
   addSpotlight,
+  addTextLabel,
   deleteAnnotation,
-  movePin,
+  movePointAnnotation,
   updateAnnotationNote,
+  updateTextLabel,
 } from '@shared/pins';
 import { buildStructuredPrompt, IMAGE_PATH_PLACEHOLDER } from '@shared/prompt';
 import type {
@@ -54,6 +56,7 @@ export function App() {
   const [preCompareDoc, setPreCompareDoc] = useState<ImageDocument | null>(null);
   const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>([]);
   const [isRunningOcr, setIsRunningOcr] = useState(false);
+  const [isFloating, setIsFloating] = useState(false);
   const [history, setHistory] = useState<HistoryState>(INITIAL_HISTORY);
   const doc = history.present.doc;
   const annotations = history.present.annotations;
@@ -353,6 +356,8 @@ export function App() {
       else if (e.key === '4') setActiveTool('blur');
       else if (e.key === '5') setActiveTool('spotlight');
       else if (e.key === '6') setActiveTool('crop');
+      else if (e.key.toLowerCase() === 't') setActiveTool('text');
+      else if (e.key.toLowerCase() === 'i') setActiveTool('eyedropper');
       else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedId) {
         e.preventDefault();
         commitAnnotations((prev) => deleteAnnotation(prev, selectedId));
@@ -405,7 +410,7 @@ export function App() {
         ...h,
         present: {
           doc: h.present.doc,
-          annotations: movePin(h.present.annotations, id, x, y),
+          annotations: movePointAnnotation(h.present.annotations, id, x, y),
         },
       }));
     } else {
@@ -416,7 +421,7 @@ export function App() {
           past: [...h.past.slice(-29), before],
           present: {
             doc: h.present.doc,
-            annotations: movePin(h.present.annotations, id, x, y),
+            annotations: movePointAnnotation(h.present.annotations, id, x, y),
           },
           future: [],
         }));
@@ -445,6 +450,39 @@ export function App() {
 
   const handleAddSpotlight = (rect: { x: number; y: number; width: number; height: number }) => {
     commitAnnotations((prev) => addSpotlight(prev, rect).annotations);
+  };
+
+  const handleAddText = (x: number, y: number): string => {
+    let createdId = '';
+    commitAnnotations((prev) => {
+      const res = addTextLabel(prev, { x, y, color: activeColor });
+      createdId = res.label.id;
+      return res.annotations;
+    });
+    setSelectedId(createdId);
+    return createdId;
+  };
+
+  const handleUpdateText = (id: string, text: string) => {
+    setHistory((h) => ({
+      ...h,
+      present: {
+        doc: h.present.doc,
+        annotations: updateTextLabel(h.present.annotations, id, text),
+      },
+    }));
+  };
+
+  const handlePickColorHex = (hex: string) => {
+    void window.pinsnap?.copyText(hex);
+    flashStatus(`Copied ${hex} to clipboard`);
+  };
+
+  const handleToggleFloat = async () => {
+    const next = !isFloating;
+    const applied = await window.pinsnap?.setAlwaysOnTop(next);
+    setIsFloating(Boolean(applied));
+    flashStatus(applied ? 'Pinned PinSnap on top of other windows' : 'Unpinned window');
   };
 
   const handleApplyCrop = async (rect: CropRect) => {
@@ -616,6 +654,7 @@ export function App() {
         hasAnnotations={annotations.length > 0}
         isComparing={Boolean(preCompareDoc)}
         isRunningOcr={isRunningOcr}
+        isFloating={isFloating}
         onGoHome={() => {
           setPreCompareDoc(null);
           setHistory(INITIAL_HISTORY);
@@ -630,6 +669,7 @@ export function App() {
         }}
         onToggleCompare={handleToggleCompare}
         onRunOcr={() => void handleRunOcr()}
+        onToggleFloat={() => void handleToggleFloat()}
         zoom={zoom}
         onZoomIn={() => setZoom((z) => Math.min(2.5, (z === 'fit' ? 1 : z) + 0.25))}
         onZoomOut={() => setZoom((z) => Math.max(0.25, (z === 'fit' ? 1 : z) - 0.25))}
@@ -665,6 +705,9 @@ export function App() {
               onAddArrow={handleAddArrow}
               onAddBlur={handleAddBlur}
               onAddSpotlight={handleAddSpotlight}
+              onAddText={handleAddText}
+              onUpdateText={handleUpdateText}
+              onPickColorHex={handlePickColorHex}
               onApplyCrop={(rect) => void handleApplyCrop(rect)}
               onDeleteAnnotation={handleDeleteAnnotation}
             />

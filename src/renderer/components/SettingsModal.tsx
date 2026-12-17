@@ -25,6 +25,7 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
     settings.defaultPromptFormat,
   );
   const [maxSavedExports, setMaxSavedExports] = useState<number>(settings.maxSavedExports ?? 30);
+  const [openAtLogin, setOpenAtLogin] = useState<boolean>(settings.openAtLogin ?? false);
   const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
   const [clearingStorage, setClearingStorage] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -61,6 +62,7 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
         saveFolder,
         defaultPromptFormat,
         maxSavedExports,
+        openAtLogin,
       });
       onClose();
     } finally {
@@ -133,6 +135,37 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Launch at Login */}
+          <div
+            className="flex items-center justify-between gap-3 pt-2 border-t"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <div className="text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                Launch PinSnap at login
+              </div>
+              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                Start quietly in your menu bar / tray when your computer starts
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={openAtLogin}
+              onClick={() => setOpenAtLogin((v) => !v)}
+              className="w-10 h-5.5 rounded-full transition-colors relative cursor-pointer shrink-0"
+              style={{
+                backgroundColor: openAtLogin ? '#F43F5E' : 'var(--border-strong)',
+              }}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                  openAtLogin ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Screenshot Folder Watcher */}

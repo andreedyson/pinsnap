@@ -52,6 +52,7 @@ export function getDefaultSettings(): AppSettings {
     theme: 'system',
     saveFolder: path.join(os.homedir(), 'Pictures', 'PinSnap'),
     maxSavedExports: 30,
+    openAtLogin: false,
   };
 }
 

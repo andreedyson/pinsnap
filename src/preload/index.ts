@@ -31,6 +31,7 @@ const api: PinSnapAPI = {
   annotateToastFile: (filePath: string) => ipcRenderer.invoke('toast:annotate', filePath),
   dismissToast: () => ipcRenderer.invoke('toast:dismiss'),
 
+  setAlwaysOnTop: (enabled: boolean) => ipcRenderer.invoke('window:set-always-on-top', enabled),
   windowMinimize: () => ipcRenderer.invoke('window:minimize'),
   windowMaximizeToggle: () => ipcRenderer.invoke('window:maximize-toggle'),
   windowClose: () => ipcRenderer.invoke('window:close'),
