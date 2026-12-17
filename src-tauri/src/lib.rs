@@ -90,6 +90,7 @@ struct AppState {
     watcher: Mutex<Option<RecommendedWatcher>>,
     seen_files: Mutex<HashSet<String>>,
     current_hotkey: Mutex<Option<String>>,
+    pending_capture: Mutex<Option<ImageDocument>>,
 }
 
 fn expand_home(input: &str) -> PathBuf {
@@ -370,20 +371,45 @@ fn trigger_capture(app: AppHandle) {
                 "pinsnap-capture-{}.png",
                 Local::now().timestamp_millis()
             ));
-            let status = Command::new("/usr/sbin/screencapture")
-                .args(["-i", "-r", tmp.to_string_lossy().as_ref()])
-                .status();
+            let output = Command::new("/usr/sbin/screencapture")
+                .args(["-i", "-r", "-t", "png", tmp.to_string_lossy().as_ref()])
+                .output();
 
-            if status.map(|s| s.success()).unwrap_or(false) && tmp.exists() {
-                if let Some(mut doc) = read_image_doc(&tmp) {
-                    doc.source_label = Some("Screen Capture".to_string());
-                    doc.source_path = None;
+            match output {
+                Ok(out) if out.status.success() && tmp.exists() => {
+                    if let Some(mut doc) = read_image_doc(&tmp) {
+                        doc.source_label = Some("Screen Capture".to_string());
+                        doc.source_path = None;
+                        let _ = fs::remove_file(&tmp);
+                        {
+                            let state = app.state::<AppState>();
+                            *state.pending_capture.lock().unwrap() = Some(doc);
+                        }
+                        show_main_window(&app);
+                        // Brief yield so macOS WKWebView wakes from hidden state before event delivery
+                        std::thread::sleep(Duration::from_millis(80));
+                        let _ = app.emit("pinsnap:capture-ready", ());
+                        return;
+                    }
+                    let _ = fs::remove_file(&tmp);
+                }
+                Ok(out) => {
+                    let _ = fs::remove_file(&tmp);
+                    let err_msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    if !err_msg.is_empty() {
+                        show_main_window(&app);
+                        std::thread::sleep(Duration::from_millis(80));
+                        let _ = app.emit("pinsnap:capture-error", err_msg);
+                        return;
+                    }
+                }
+                Err(e) => {
                     let _ = fs::remove_file(&tmp);
                     show_main_window(&app);
-                    let _ = app.emit("pinsnap:image-loaded", doc);
+                    std::thread::sleep(Duration::from_millis(80));
+                    let _ = app.emit("pinsnap:capture-error", e.to_string());
                     return;
                 }
-                let _ = fs::remove_file(&tmp);
             }
 
             if was_visible {
@@ -605,6 +631,11 @@ fn select_folder(app: AppHandle, default_path: Option<String>) -> Option<String>
 fn capture_screen(app: AppHandle) -> serde_json::Value {
     trigger_capture(app);
     serde_json::json!({ "ok": true })
+}
+
+#[tauri::command]
+fn take_pending_capture(state: tauri::State<'_, AppState>) -> Option<ImageDocument> {
+    state.pending_capture.lock().unwrap().take()
 }
 
 #[tauri::command]
@@ -954,8 +985,13 @@ Write-Output $result.Text
 fn annotate_toast_file(app: AppHandle, file_path: String) {
     close_toast(&app);
     if let Some(doc) = read_image_doc(Path::new(&file_path)) {
+        {
+            let state = app.state::<AppState>();
+            *state.pending_capture.lock().unwrap() = Some(doc);
+        }
         show_main_window(&app);
-        let _ = app.emit("pinsnap:image-loaded", doc);
+        std::thread::sleep(Duration::from_millis(80));
+        let _ = app.emit("pinsnap:capture-ready", ());
     } else {
         show_main_window(&app);
     }
@@ -1026,6 +1062,7 @@ pub fn run() {
                 watcher: Mutex::new(None),
                 seen_files: Mutex::new(HashSet::new()),
                 current_hotkey: Mutex::new(None),
+                pending_capture: Mutex::new(None),
             });
 
             register_global_hotkey(&handle, &settings.hotkey);
@@ -1132,6 +1169,7 @@ pub fn run() {
             settings_update,
             select_folder,
             capture_screen,
+            take_pending_capture,
             copy_text,
             copy_image_data_url,
             save_auto_and_copy_prompt,

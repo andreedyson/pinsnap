@@ -115,7 +115,35 @@ export function installTauriBridge(): void {
     windowMaximizeToggle: () => invoke<void>('window_maximize_toggle'),
     windowClose: () => invoke<void>('window_close'),
 
-    onImageLoaded: (cb) => subscribeEvent<ImageDocument>('pinsnap:image-loaded', cb),
+    onImageLoaded: (cb) => {
+      let fetching = false;
+      const pullPending = async () => {
+        if (fetching) return;
+        fetching = true;
+        try {
+          const doc = await invoke<ImageDocument | null>('take_pending_capture');
+          if (doc) cb(doc);
+        } finally {
+          fetching = false;
+        }
+      };
+
+      // Check immediately in case a capture arrived before React mounted
+      void pullPending();
+
+      const offReady = subscribeEvent<unknown>('pinsnap:capture-ready', () => {
+        void pullPending();
+      });
+      const offLegacy = subscribeEvent<ImageDocument>('pinsnap:image-loaded', cb);
+      const onFocus = () => void pullPending();
+      window.addEventListener('focus', onFocus);
+
+      return () => {
+        offReady();
+        offLegacy();
+        window.removeEventListener('focus', onFocus);
+      };
+    },
     onCaptureOverlayData: (cb) =>
       subscribeEvent<CaptureSourcePayload>('pinsnap:capture-overlay-data', cb),
     onToastPayload: (cb) => subscribeEvent<ToastPayload>('pinsnap:toast-payload', cb),
