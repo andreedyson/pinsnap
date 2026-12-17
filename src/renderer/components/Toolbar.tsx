@@ -63,6 +63,7 @@ export function Toolbar({
 
   return (
     <header
+      data-tauri-drag-region
       className="titlebar-drag h-12 shrink-0 flex items-center justify-between px-3.5 border-b select-none"
       style={{
         backgroundColor: 'var(--surface-toolbar)',

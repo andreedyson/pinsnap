@@ -1,42 +1,39 @@
 {
   "name": "pinsnap",
-  "version": "1.1.0",
-  "description": "Screenshot-to-prompt annotator desktop app for AI coding & UI workflows",
+  "version": "2.0.0",
+  "description": "Ultra-lightweight cross-platform (macOS & Windows) screenshot-to-prompt annotator for AI coding & UI workflows",
   "author": "Andre",
   "license": "MIT",
-  "main": "dist-electron/main/index.js",
   "scripts": {
     "dev": "vite",
     "build:icons": "node scripts/generate-icons.mjs",
     "build:ocr": "node scripts/build-ocr-helper.mjs",
     "build:renderer": "vite build",
-    "build:electron": "tsc -p tsconfig.main.json",
-    "build": "pnpm build:renderer && pnpm build:electron && pnpm build:ocr",
+    "build": "pnpm build:renderer && pnpm build:ocr",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
-    "pack:mac": "pnpm build && electron-builder --mac --dir",
-    "dist:mac": "pnpm build && electron-builder --mac --publish never",
-    "dist:win": "pnpm build && electron-builder --win --publish never"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
     "lucide-react": "^0.511.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "electron",
       "esbuild"
     ]
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "^4.1.4",
+    "@tauri-apps/cli": "^2.5.0",
     "@types/node": "^22.15.3",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
-    "electron": "^35.2.0",
-    "electron-builder": "^26.0.12",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwindcss": "^4.1.4",

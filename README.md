@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS" />
   <img src="https://img.shields.io/badge/Windows-NSIS%20%26%20Portable-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
-  <img src="https://img.shields.io/badge/Electron%20%2B%20React%20%2B%20Tailwind%20v4-6366F1?style=flat-square" alt="Tech Stack" />
+  <img src="https://img.shields.io/badge/Tauri%20v2%20%2B%20React%20%2B%20Tailwind%20v4-~8.6%20MB-6366F1?style=flat-square" alt="Tech Stack" />
   <img src="https://img.shields.io/badge/License-MIT-10B981?style=flat-square" alt="MIT License" />
 </p>
 
@@ -117,12 +117,14 @@ pnpm build
 
 ### Package Installers
 
-```bash
-# macOS (.app + .dmg for Apple Silicon)
-pnpm dist:mac
+Requires **Rust** (`rustup`) in addition to Node 22+ and pnpm 10+.
 
-# Windows (NSIS installer .exe + portable .exe)
-pnpm dist:win
+```bash
+# macOS (.app + .dmg, ~8.6 MB app bundle)
+pnpm tauri build --bundles dmg
+
+# Windows (NSIS installer .exe)
+pnpm tauri build --bundles nsis
 
 # Regenerate all platform icons (.icns, .ico, tray PNGs) from assets/icon.svg
 pnpm build:icons
@@ -148,9 +150,10 @@ git push origin v1.0.0
 
 ## Tech Stack
 
-- **Desktop:** Electron 35 + `electron-builder`
+- **Desktop:** Tauri v2 (Rust) — **~8.6 MB** macOS `.app` bundle (uses native WKWebView / WebView2, zero bundled Chromium)
 - **Frontend:** React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Lucide Icons
-- **Testing:** Vitest (16 unit tests covering prompt formatting, pin renumbering, watcher filtering, and export retention)
+- **OCR:** Precompiled 65 KB native Apple Vision binary on macOS (~0.25s) & native Windows OCR, with Markdown formatting
+- **Testing:** Vitest (24 unit tests covering prompt formatting, pin renumbering, crop remapping, Markdown OCR, watcher filtering, and export retention)
 
 ---
 

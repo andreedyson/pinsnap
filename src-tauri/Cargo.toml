@@ -1,0 +1,34 @@
+[package]
+name = "pinsnap"
+version = "2.0.0"
+description = "Screenshot-to-prompt annotator desktop app"
+authors = ["Andre"]
+edition = "2021"
+
+[lib]
+name = "pinsnap_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+arboard = "3"
+png = "0.17"
+notify = "6"
+dirs = "5"
+chrono = "0.4"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

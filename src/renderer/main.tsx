@@ -3,7 +3,10 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { CaptureOverlay } from './components/CaptureOverlay';
 import { ScreenshotToast } from './components/ScreenshotToast';
+import { installTauriBridge } from './lib/tauriBridge';
 import './index.css';
+
+installTauriBridge();
 
 function RootRouter() {
   const hash = window.location.hash.replace(/^#/, '');
