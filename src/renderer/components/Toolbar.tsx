@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Camera,
+  Check,
   Columns2,
   Loader2,
   Minus,
@@ -21,6 +22,7 @@ interface ToolbarProps {
   hasAnnotations: boolean;
   isComparing: boolean;
   isRunningOcr: boolean;
+  ocrCopied: boolean;
   isFloating: boolean;
   onGoHome: () => void;
   onClearAnnotations: () => void;
@@ -43,6 +45,7 @@ export function Toolbar({
   hasAnnotations,
   isComparing,
   isRunningOcr,
+  ocrCopied,
   isFloating,
   onGoHome,
   onClearAnnotations,
@@ -171,20 +174,22 @@ export function Toolbar({
               type="button"
               disabled={isRunningOcr}
               onClick={onRunOcr}
-              title="Extract and copy all text from screenshot (OCR)"
-              className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium border transition-colors cursor-pointer disabled:opacity-50 hover:bg-black/5 dark:hover:bg-white/8"
+              title="Extract and copy all text from screenshot as Markdown (OCR)"
+              className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium border transition-all cursor-pointer disabled:opacity-50 hover:bg-black/5 dark:hover:bg-white/8"
               style={{
-                backgroundColor: 'var(--surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
+                backgroundColor: ocrCopied ? '#10B98122' : 'var(--surface-elevated)',
+                borderColor: ocrCopied ? '#10B981' : 'var(--border-subtle)',
+                color: ocrCopied ? '#10B981' : 'var(--text-primary)',
               }}
             >
               {isRunningOcr ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6366F1]" />
+              ) : ocrCopied ? (
+                <Check className="w-3.5 h-3.5 text-[#10B981]" />
               ) : (
                 <ScanText className="w-3.5 h-3.5 text-[#6366F1]" />
               )}
-              <span>{isRunningOcr ? 'Reading…' : 'Copy Text'}</span>
+              <span>{isRunningOcr ? 'Reading…' : ocrCopied ? 'Copied!' : 'Copy Text'}</span>
             </button>
 
             <button

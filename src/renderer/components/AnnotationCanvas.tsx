@@ -643,6 +643,10 @@ export function AnnotationCanvas({
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onSelectChange(ann.id);
+                  if (activeTool === 'text' && !isEditing) {
+                    setEditingTextId(ann.id);
+                    return;
+                  }
                   if (!isEditing) {
                     setDraggingPinId(ann.id);
                     stageRef.current?.setPointerCapture(e.pointerId);

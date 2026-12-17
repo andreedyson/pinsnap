@@ -7,6 +7,7 @@ import {
   addPin,
   addSpotlight,
   addTextLabel,
+  createAnnotationId,
   deleteAnnotation,
   movePointAnnotation,
   updateAnnotationNote,
@@ -56,6 +57,7 @@ export function App() {
   const [preCompareDoc, setPreCompareDoc] = useState<ImageDocument | null>(null);
   const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>([]);
   const [isRunningOcr, setIsRunningOcr] = useState(false);
+  const [ocrCopied, setOcrCopied] = useState(false);
   const [isFloating, setIsFloating] = useState(false);
   const [history, setHistory] = useState<HistoryState>(INITIAL_HISTORY);
   const doc = history.present.doc;
@@ -391,12 +393,8 @@ export function App() {
   };
 
   const handleAddPin = (x: number, y: number) => {
-    let createdId = '';
-    commitAnnotations((prev) => {
-      const res = addPin(prev, { x, y, color: activeColor });
-      createdId = res.pin.id;
-      return res.annotations;
-    });
+    const createdId = createAnnotationId('pin');
+    commitAnnotations((prev) => addPin(prev, { id: createdId, x, y, color: activeColor }).annotations);
     setSelectedId(createdId);
     setFocusRequestId(createdId);
   };
@@ -430,12 +428,10 @@ export function App() {
   };
 
   const handleAddBox = (rect: { x: number; y: number; width: number; height: number }) => {
-    let createdId = '';
-    commitAnnotations((prev) => {
-      const res = addBox(prev, { ...rect, color: activeColor, withPin: true });
-      createdId = res.box.id;
-      return res.annotations;
-    });
+    const createdId = createAnnotationId('box');
+    commitAnnotations((prev) =>
+      addBox(prev, { id: createdId, ...rect, color: activeColor, withPin: true }).annotations,
+    );
     setSelectedId(createdId);
     setFocusRequestId(createdId);
   };
@@ -453,12 +449,10 @@ export function App() {
   };
 
   const handleAddText = (x: number, y: number): string => {
-    let createdId = '';
-    commitAnnotations((prev) => {
-      const res = addTextLabel(prev, { x, y, color: activeColor });
-      createdId = res.label.id;
-      return res.annotations;
-    });
+    const createdId = createAnnotationId('txt');
+    commitAnnotations((prev) =>
+      addTextLabel(prev, { id: createdId, x, y, color: activeColor }).annotations,
+    );
     setSelectedId(createdId);
     return createdId;
   };
@@ -545,7 +539,9 @@ export function App() {
       const res = await window.pinsnap?.extractTextOcr(doc.dataUrl);
       if (res?.ok && res.text) {
         const lineCount = res.text.split(/\r?\n/).filter(Boolean).length;
-        flashStatus(`Copied ${lineCount} ${lineCount === 1 ? 'line' : 'lines'} of text to clipboard`);
+        setOcrCopied(true);
+        setTimeout(() => setOcrCopied(false), 2200);
+        flashStatus(`Copied ${lineCount} ${lineCount === 1 ? 'line' : 'lines'} as Markdown`);
       } else if (res?.ok) {
         flashStatus('No readable text detected in this screenshot', 'err');
       } else {
@@ -654,6 +650,7 @@ export function App() {
         hasAnnotations={annotations.length > 0}
         isComparing={Boolean(preCompareDoc)}
         isRunningOcr={isRunningOcr}
+        ocrCopied={ocrCopied}
         isFloating={isFloating}
         onGoHome={() => {
           setPreCompareDoc(null);
@@ -760,13 +757,13 @@ export function App() {
         </div>
       )}
 
-      {/* Subtle floating status confirmation pill */}
+      {/* Subtle floating status confirmation pill (top-center so it never collides with the bottom Tool Dock) */}
       {statusBanner && (
         <div
-          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full text-[12px] font-medium shadow-lg border transition-all ${
+          className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full text-[12px] font-medium shadow-lg border transition-all ${
             statusBanner.tone === 'err'
               ? 'bg-rose-600 text-white border-rose-500'
-              : 'bg-[#14171F] text-white border-white/12'
+              : 'bg-[#14171F]/95 text-white border-white/15 backdrop-blur-md'
           }`}
         >
           {statusBanner.text}
