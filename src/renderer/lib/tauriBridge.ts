@@ -8,10 +8,11 @@ import {
 import type {
   AppSettings,
   CaptureSourcePayload,
+  EditorPayload,
+  HistoryItem,
   ImageDocument,
   OcrResult,
   PinSnapAPI,
-  RecentCapture,
   SaveResult,
   StorageStats,
   ToastPayload,
@@ -59,8 +60,22 @@ export function installTauriBridge(): void {
     clearSavedExports: () =>
       invoke<{ removed: number; stats: StorageStats }>('clear_saved_exports'),
     deleteSavedFile: (filePath) => invoke<{ ok: boolean }>('delete_saved_file', { filePath }),
-    getRecentCaptures: (limit) =>
-      invoke<RecentCapture[]>('get_recent_captures', { limit: limit ?? 5 }),
+
+    historyCreate: (save) => invoke<string>('history_create', { ...save }),
+    historyUpdate: (id, save) => invoke<void>('history_update', { id, ...save }),
+    historyList: () => invoke<HistoryItem[]>('history_list'),
+    historyOpen: (id) => invoke<EditorPayload>('history_open', { id }),
+    historyDelete: (id) => invoke<void>('history_delete', { id }),
+    historyClear: () => invoke<void>('history_clear'),
+
+    detectTextBlocks: async (dataUrl) => {
+      const res = await invoke<{ ok: boolean; raw?: string | null; error?: string | null }>(
+        'extract_text_ocr',
+        { dataUrl, words: true },
+      );
+      if (!res.ok) throw new Error(res.error ?? 'Text detection failed');
+      return JSON.parse(res.raw ?? '') as OcrBlock[];
+    },
 
     extractTextOcr: async (dataUrl: string): Promise<OcrResult> => {
       const res = await invoke<{
@@ -108,6 +123,11 @@ export function installTauriBridge(): void {
     savePngDialog: (dataUrl) => invoke<SaveResult>('save_png_dialog', { dataUrl }),
     readImageFile: (filePath) => invoke<ImageDocument | null>('read_image_file', { filePath }),
 
+    quickCaptureGet: () => invoke<ImageDocument | null>('quick_capture_get'),
+    quickCaptureAnnotate: (payload) => invoke<void>('quick_capture_annotate', { ...payload }),
+    quickCaptureClose: (restoreFocus) => invoke<void>('quick_capture_close', { restoreFocus }),
+    onQuickRetire: (cb) => subscribeEvent<unknown>('pinsnap:quick-retire', () => cb()),
+
     annotateToastFile: (filePath) => invoke<void>('annotate_toast_file', { filePath }),
     dismissToast: () => invoke<void>('dismiss_toast'),
 
@@ -122,8 +142,8 @@ export function installTauriBridge(): void {
         if (fetching) return;
         fetching = true;
         try {
-          const doc = await invoke<ImageDocument | null>('take_pending_capture');
-          if (doc) cb(doc);
+          const payload = await invoke<EditorPayload | null>('take_pending_capture');
+          if (payload) cb(payload);
         } finally {
           fetching = false;
         }
@@ -135,13 +155,11 @@ export function installTauriBridge(): void {
       const offReady = subscribeEvent<unknown>('pinsnap:capture-ready', () => {
         void pullPending();
       });
-      const offLegacy = subscribeEvent<ImageDocument>('pinsnap:image-loaded', cb);
       const onFocus = () => void pullPending();
       window.addEventListener('focus', onFocus);
 
       return () => {
         offReady();
-        offLegacy();
         window.removeEventListener('focus', onFocus);
       };
     },

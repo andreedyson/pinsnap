@@ -1,13 +1,52 @@
 import type { CropRect } from '@shared/crop';
-import type { ImageDocument } from '@shared/types';
+import type { Annotation, ImageDocument } from '@shared/types';
 
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
+export const REDACTION_COLOR = '#1E293B';
+
+export function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = reject;
     img.src = dataUrl;
   });
+}
+
+/**
+ * Paints every redaction into the image as a flat, opaque rectangle. Blur and pixelation keep
+ * traces of the original that can be reconstructed; a flat colour keeps nothing.
+ *
+ * `asPng` re-encodes the image even when there is nothing to redact.
+ */
+export async function burnRedactions(
+  doc: ImageDocument,
+  annotations: Annotation[],
+  asPng = false,
+): Promise<ImageDocument> {
+  const redactions = annotations.filter((a) => a.kind === 'blur');
+  if (redactions.length === 0 && (!asPng || doc.dataUrl.startsWith('data:image/png'))) return doc;
+
+  const img = await loadImage(doc.dataUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth || doc.width;
+  canvas.height = img.naturalHeight || doc.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = REDACTION_COLOR;
+  for (const r of redactions) {
+    // Whole pixels, rounded outwards: a partly covered edge pixel would leak its original colour.
+    const x = Math.floor(r.x * canvas.width);
+    const y = Math.floor(r.y * canvas.height);
+    const right = Math.ceil((r.x + r.width) * canvas.width);
+    const bottom = Math.ceil((r.y + r.height) * canvas.height);
+    ctx.fillRect(x, y, right - x, bottom - y);
+  }
+  return {
+    ...doc,
+    dataUrl: canvas.toDataURL('image/png'),
+    width: canvas.width,
+    height: canvas.height,
+  };
 }
 
 export async function cropImageDocument(
@@ -46,6 +85,7 @@ export async function cropImageDocument(
 export async function composeSideBySide(
   referenceDoc: ImageDocument,
   currentDoc: ImageDocument,
+  labels: [string, string] = ['REFERENCE', 'CURRENT'],
 ): Promise<ImageDocument> {
   const [leftImg, rightImg] = await Promise.all([
     loadImage(referenceDoc.dataUrl),
@@ -75,9 +115,9 @@ export async function composeSideBySide(
   // Header labels
   ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#94A3B8';
-  ctx.fillText('REFERENCE', pad + 4, pad + 24);
+  ctx.fillText(labels[0], pad + 4, pad + 24);
   ctx.fillStyle = '#F43F5E';
-  ctx.fillText('CURRENT', pad + leftW + gap + 4, pad + 24);
+  ctx.fillText(labels[1], pad + leftW + gap + 4, pad + 24);
 
   // Subtle center divider
   ctx.fillStyle = '#2A3042';

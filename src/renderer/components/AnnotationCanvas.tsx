@@ -2,8 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type { CropRect } from '@shared/crop';
 import { clamp01 } from '@shared/pins';
-import { dragRect, type RectDragMode, type ResizeHandle } from '@shared/rects';
+import {
+  dragArrow,
+  dragRect,
+  type ArrowDragMode,
+  type ArrowLine,
+  type RectDragMode,
+  type ResizeHandle,
+} from '@shared/rects';
 import type { AccentColor, Annotation, ImageDocument, ToolType } from '@shared/types';
+import { REDACTION_COLOR } from '../lib/imageTransforms';
 import { ToolDock } from './ToolDock';
 
 interface AnnotationCanvasProps {
@@ -28,8 +36,8 @@ interface AnnotationCanvasProps {
   onAddArrow: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   onAddBlur: (rect: { x: number; y: number; width: number; height: number }) => void;
   onAddSpotlight: (rect: { x: number; y: number; width: number; height: number }) => void;
-  /** rect is null on release, which commits the drag as one undo step */
-  onChangeRect: (id: string, rect: CropRect | null) => void;
+  /** shape is null on release, which commits the drag as one undo step */
+  onChangeShape: (id: string, shape: CropRect | ArrowLine | null) => void;
   onAddText: (x: number, y: number) => string;
   onUpdateText: (id: string, text: string) => void;
   onPickColorHex: (hex: string) => void;
@@ -45,13 +53,19 @@ interface DraftShape {
   y2: number;
 }
 
-interface RectDrag {
+interface ShapeDrag {
   id: string;
-  mode: RectDragMode;
   startX: number;
   startY: number;
-  rect: CropRect;
+  cursor: string;
+  /** Where the shape ends up for a pointer delta */
+  apply: (dx: number, dy: number) => CropRect | ArrowLine;
+  /** A plain click here should drop a pin */
+  pinOnClick: boolean;
 }
+
+/** Pointer travel, in pixels, before a press counts as a drag */
+const DRAG_THRESHOLD = 3;
 
 const RESIZE_CURSOR: Record<ResizeHandle, string> = {
   n: 'ns-resize',
@@ -78,9 +92,12 @@ const CORNER_HANDLES: [ResizeHandle, string][] = [
   ['se', '-right-2.5 -bottom-2.5'],
 ];
 
+/** Edges are always grabbable; corner dots appear once the shape is selected. */
 function ResizeHandles({
+  showCorners,
   onStart,
 }: {
+  showCorners: boolean;
   onStart: (e: React.PointerEvent, handle: ResizeHandle) => void;
 }) {
   const stopDelete = (e: React.MouseEvent) => e.stopPropagation();
@@ -91,16 +108,16 @@ function ResizeHandles({
           key={handle}
           onPointerDown={(e) => onStart(e, handle)}
           onDoubleClick={stopDelete}
-          className={`absolute ${position}`}
+          className={`absolute pointer-events-auto ${position}`}
           style={{ cursor: RESIZE_CURSOR[handle] }}
         />
       ))}
-      {CORNER_HANDLES.map(([handle, position]) => (
+      {showCorners && CORNER_HANDLES.map(([handle, position]) => (
         <div
           key={handle}
           onPointerDown={(e) => onStart(e, handle)}
           onDoubleClick={stopDelete}
-          className={`absolute w-5 h-5 flex items-center justify-center ${position}`}
+          className={`absolute pointer-events-auto w-5 h-5 flex items-center justify-center ${position}`}
           style={{ cursor: RESIZE_CURSOR[handle] }}
         >
           <span className="w-2.5 h-2.5 rounded-full bg-white border-2 border-[#F43F5E] shadow-md" />
@@ -132,7 +149,7 @@ export function AnnotationCanvas({
   onAddArrow,
   onAddBlur,
   onAddSpotlight,
-  onChangeRect,
+  onChangeShape,
   onAddText,
   onUpdateText,
   onPickColorHex,
@@ -146,7 +163,8 @@ export function AnnotationCanvas({
   const [draft, setDraft] = useState<DraftShape | null>(null);
   const [pendingCrop, setPendingCrop] = useState<CropRect | null>(null);
   const [draggingPinId, setDraggingPinId] = useState<string | null>(null);
-  const [rectDrag, setRectDrag] = useState<RectDrag | null>(null);
+  const [shapeDrag, setShapeDrag] = useState<ShapeDrag | null>(null);
+  const dragMovedRef = useRef(false);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<{ hex: string; x: number; y: number } | null>(null);
 
@@ -241,29 +259,62 @@ export function AnnotationCanvas({
     };
   };
 
-  const startRectDrag = (
+  // Deselect on tool change, so a selected shape does not block drawing on top of it
+  const previousToolRef = useRef(activeTool);
+  useEffect(() => {
+    if (previousToolRef.current === activeTool) return;
+    previousToolRef.current = activeTool;
+    onSelectChange(null);
+  }, [activeTool, onSelectChange]);
+
+  /** With a drawing tool active, presses inside an unselected shape start a new shape instead. */
+  const isGrabbable = (id: string) => activeTool === 'pin' || selectedId === id;
+
+  const startShapeDrag = (
     e: React.PointerEvent,
-    ann: CropRect & { id: string },
-    mode: RectDragMode,
+    id: string,
+    drag: Pick<ShapeDrag, 'cursor' | 'apply' | 'pinOnClick'>,
   ) => {
     e.stopPropagation();
     if (e.button !== 0) return;
-    onSelectChange(ann.id);
     const pt = getNormalizedPoint(e.clientX, e.clientY);
-    setRectDrag({
-      id: ann.id,
-      mode,
-      startX: pt.x,
-      startY: pt.y,
-      rect: { x: ann.x, y: ann.y, width: ann.width, height: ann.height },
-    });
+    dragMovedRef.current = false;
+    setShapeDrag({ id, startX: pt.x, startY: pt.y, ...drag });
+    if (!drag.pinOnClick) onSelectChange(id);
     stageRef.current?.setPointerCapture(e.pointerId);
   };
 
-  const endRectDrag = () => {
-    if (!rectDrag) return;
-    onChangeRect(rectDrag.id, null);
-    setRectDrag(null);
+  const startRectDrag = (
+    e: React.PointerEvent,
+    ann: CropRect & { id: string; kind: string },
+    mode: RectDragMode,
+  ) => {
+    const rect = { x: ann.x, y: ann.y, width: ann.width, height: ann.height };
+    startShapeDrag(e, ann.id, {
+      cursor: mode === 'move' ? 'move' : RESIZE_CURSOR[mode],
+      apply: (dx, dy) => dragRect(rect, mode, dx, dy),
+      pinOnClick: mode === 'move' && activeTool === 'pin' && ann.kind !== 'blur',
+    });
+  };
+
+  const startArrowDrag = (
+    e: React.PointerEvent,
+    ann: ArrowLine & { id: string },
+    mode: ArrowDragMode,
+  ) => {
+    const line = { x1: ann.x1, y1: ann.y1, x2: ann.x2, y2: ann.y2 };
+    startShapeDrag(e, ann.id, {
+      cursor: 'move',
+      apply: (dx, dy) => dragArrow(line, mode, dx, dy),
+      pinOnClick: false,
+    });
+  };
+
+  const endShapeDrag = (cancelled: boolean) => {
+    if (!shapeDrag) return;
+    if (dragMovedRef.current) onChangeShape(shapeDrag.id, null);
+    else if (shapeDrag.pinOnClick && !cancelled) onAddPin(shapeDrag.startX, shapeDrag.startY);
+    setShapeDrag(null);
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -300,11 +351,16 @@ export function AnnotationCanvas({
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (rectDrag) {
+    if (shapeDrag) {
       const pt = getNormalizedPoint(e.clientX, e.clientY);
-      const dx = pt.x - rectDrag.startX;
-      const dy = pt.y - rectDrag.startY;
-      onChangeRect(rectDrag.id, dragRect(rectDrag.rect, rectDrag.mode, dx, dy));
+      const dx = pt.x - shapeDrag.startX;
+      const dy = pt.y - shapeDrag.startY;
+      if (!dragMovedRef.current) {
+        if (Math.hypot(dx * displayW, dy * displayH) < DRAG_THRESHOLD) return;
+        dragMovedRef.current = true;
+        onSelectChange(shapeDrag.id);
+      }
+      onChangeShape(shapeDrag.id, shapeDrag.apply(dx, dy));
       return;
     }
     if (activeTool === 'eyedropper' && !draggingPinId) {
@@ -326,8 +382,8 @@ export function AnnotationCanvas({
   };
 
   const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (rectDrag) {
-      endRectDrag();
+    if (shapeDrag) {
+      endShapeDrag(false);
       return;
     }
     if (draggingPinId) {
@@ -384,17 +440,13 @@ export function AnnotationCanvas({
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
-          onPointerCancel={endRectDrag}
+          onPointerCancel={() => endShapeDrag(true)}
           onPointerLeave={() => setHoverColor(null)}
           className={`relative rounded-lg overflow-visible shrink-0 transition-shadow ${cursorClass}`}
           style={{
             width: displayW,
             height: displayH,
-            cursor: rectDrag
-              ? rectDrag.mode === 'move'
-                ? 'move'
-                : RESIZE_CURSOR[rectDrag.mode]
-              : undefined,
+            cursor: shapeDrag?.cursor,
             boxShadow:
               '0 20px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(128, 128, 140, 0.18)',
           }}
@@ -561,7 +613,7 @@ export function AnnotationCanvas({
             </div>
           )}
 
-          {/* Interactive Spotlight borders (drag to move, handles to resize, double-click or Delete to remove) */}
+          {/* Interactive Spotlight borders (drag to move, edges to resize, Delete to remove) */}
           {annotations
             .filter((a) => a.kind === 'spotlight')
             .map((ann) => {
@@ -573,10 +625,12 @@ export function AnnotationCanvas({
                   onPointerDown={(e) => startRectDrag(e, ann, 'move')}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    onDeleteAnnotation(ann.id);
+                    if (activeTool !== 'pin') onDeleteAnnotation(ann.id);
                   }}
-                  title="Spotlight region (drag to move, double-click or Delete to remove)"
-                  className="absolute rounded-lg cursor-move transition-shadow"
+                  title="Spotlight region (drag to move, Delete to remove)"
+                  className={`absolute rounded-lg transition-shadow ${
+                    isGrabbable(ann.id) ? 'cursor-move' : 'pointer-events-none'
+                  }`}
                   style={{
                     left: `${ann.x * 100}%`,
                     top: `${ann.y * 100}%`,
@@ -588,9 +642,10 @@ export function AnnotationCanvas({
                       : '0 0 0 2px rgba(255, 255, 255, 0.88), 0 8px 28px rgba(0, 0, 0, 0.55)',
                   }}
                 >
-                  {isSelected && (
-                    <ResizeHandles onStart={(e, mode) => startRectDrag(e, ann, mode)} />
-                  )}
+                  <ResizeHandles
+                    showCorners={isSelected}
+                    onStart={(e, mode) => startRectDrag(e, ann, mode)}
+                  />
                 </div>
               );
             })}
@@ -609,24 +664,24 @@ export function AnnotationCanvas({
                     e.stopPropagation();
                     onDeleteAnnotation(ann.id);
                   }}
-                  title="Blur region (drag to move, double-click or Delete to remove)"
-                  className="absolute rounded-md transition-shadow cursor-move"
+                  title="Redacted area (drag to move, double-click or Delete to remove)"
+                  className="absolute transition-shadow cursor-move"
                   style={{
                     left: `${ann.x * 100}%`,
                     top: `${ann.y * 100}%`,
                     width: `${ann.width * 100}%`,
                     height: `${ann.height * 100}%`,
-                    backdropFilter: `blur(${ann.intensity}px)`,
-                    WebkitBackdropFilter: `blur(${ann.intensity}px)`,
-                    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+                    // Same flat fill as the export, so the preview never shows more than it should
+                    backgroundColor: REDACTION_COLOR,
                     boxShadow: isSelected
                       ? '0 0 0 2px #F43F5E'
                       : 'inset 0 0 0 1px rgba(255,255,255,0.28)',
                   }}
                 >
-                  {isSelected && (
-                    <ResizeHandles onStart={(e, mode) => startRectDrag(e, ann, mode)} />
-                  )}
+                  <ResizeHandles
+                    showCorners={isSelected}
+                    onStart={(e, mode) => startRectDrag(e, ann, mode)}
+                  />
                 </div>
               );
             })}
@@ -695,6 +750,21 @@ export function AnnotationCanvas({
                       strokeWidth={1.6}
                       strokeLinejoin="round"
                     />
+                    <line
+                      data-arrow={ann.id}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke="transparent"
+                      strokeWidth={18}
+                      strokeLinecap="round"
+                      style={{
+                        pointerEvents: isGrabbable(ann.id) ? 'stroke' : 'none',
+                        cursor: 'move',
+                      }}
+                      onPointerDown={(e) => startArrowDrag(e, ann, 'move')}
+                    />
                   </g>
                 );
               }
@@ -743,6 +813,50 @@ export function AnnotationCanvas({
               />
             )}
           </svg>
+
+          {/* Box hit areas: drag to move, edges and corners to resize */}
+          {annotations.map((ann) => {
+            if (ann.kind !== 'box') return null;
+            return (
+              <div
+                key={`hit-${ann.id}`}
+                data-box={ann.id}
+                onPointerDown={(e) => startRectDrag(e, ann, 'move')}
+                className={`absolute ${
+                  isGrabbable(ann.id) ? 'cursor-move' : 'pointer-events-none'
+                }`}
+                style={{
+                  left: `${ann.x * 100}%`,
+                  top: `${ann.y * 100}%`,
+                  width: `${ann.width * 100}%`,
+                  height: `${ann.height * 100}%`,
+                }}
+              >
+                <ResizeHandles
+                  showCorners={selectedId === ann.id}
+                  onStart={(e, mode) => startRectDrag(e, ann, mode)}
+                />
+              </div>
+            );
+          })}
+
+          {/* Arrow end handles */}
+          {annotations.map((ann) => {
+            if (ann.kind !== 'arrow' || selectedId !== ann.id) return null;
+            return (['start', 'end'] as const).map((end) => (
+              <div
+                key={`${end}-${ann.id}`}
+                onPointerDown={(e) => startArrowDrag(e, ann, end)}
+                className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center cursor-move"
+                style={{
+                  left: `${(end === 'start' ? ann.x1 : ann.x2) * 100}%`,
+                  top: `${(end === 'start' ? ann.y1 : ann.y2) * 100}%`,
+                }}
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-white border-2 border-[#F43F5E] shadow-md" />
+              </div>
+            ));
+          })}
 
           {/* Interactive Box corner badges */}
           {annotations.map((ann) => {

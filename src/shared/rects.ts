@@ -30,3 +30,24 @@ export function dragRect(rect: CropRect, mode: RectDragMode, dx: number, dy: num
 
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
+
+export interface ArrowLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export type ArrowDragMode = 'start' | 'end' | 'move';
+
+/** Moves an arrow or one of its ends, keeping it inside the image. */
+export function dragArrow(a: ArrowLine, mode: ArrowDragMode, dx: number, dy: number): ArrowLine {
+  if (mode === 'move') {
+    const mx = clamp(dx, -Math.min(a.x1, a.x2), 1 - Math.max(a.x1, a.x2));
+    const my = clamp(dy, -Math.min(a.y1, a.y2), 1 - Math.max(a.y1, a.y2));
+    return { x1: a.x1 + mx, y1: a.y1 + my, x2: a.x2 + mx, y2: a.y2 + my };
+  }
+  return mode === 'start'
+    ? { ...a, x1: clamp(a.x1 + dx, 0, 1), y1: clamp(a.y1 + dy, 0, 1) }
+    : { ...a, x2: clamp(a.x2 + dx, 0, 1), y2: clamp(a.y2 + dy, 0, 1) };
+}

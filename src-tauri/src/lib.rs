@@ -1,3 +1,7 @@
+mod history;
+#[cfg(target_os = "macos")]
+mod macos;
+
 use arboard::{Clipboard, ImageData};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use chrono::Local;
@@ -6,8 +10,10 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -15,7 +21,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 const IMAGE_PATH_PLACEHOLDER: &str = "{{PINSNAP_IMAGE_PATH}}";
 
@@ -30,6 +36,9 @@ pub struct AppSettings {
     pub save_folder: String,
     pub max_saved_exports: usize,
     pub open_at_login: bool,
+    pub recapture_hotkey: String,
+    pub auto_redact: bool,
+    pub keep_history: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,13 +58,44 @@ pub struct StorageStats {
     pub total_bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Everything the editor needs to open an image.
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RecentCapture {
-    pub file_path: String,
-    pub file_name: String,
-    pub preview_data_url: String,
-    pub mtime_ms: u64,
+pub struct EditorPayload {
+    pub doc: ImageDocument,
+    pub annotations: serde_json::Value,
+    pub instruction: String,
+    pub history_id: Option<String>,
+    /// True when the image was already checked for secrets
+    pub scanned: bool,
+    /// The earlier shot of the same area, for a before/after comparison
+    pub before: Option<ImageDocument>,
+}
+
+impl EditorPayload {
+    fn new(doc: ImageDocument) -> Self {
+        Self {
+            doc,
+            annotations: serde_json::json!([]),
+            instruction: String::new(),
+            history_id: None,
+            scanned: false,
+            before: None,
+        }
+    }
+}
+
+/// A freshly captured image waiting in the floating quick bar.
+struct QuickCapture {
+    window_label: String,
+    doc: ImageDocument,
+}
+
+/// The last region captured, kept in memory only.
+struct CaptureArea {
+    /// x, y, width, height in global screen points
+    rect: (i32, i32, i32, i32),
+    doc: ImageDocument,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,8 +129,11 @@ struct AppState {
     settings: Mutex<AppSettings>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     seen_files: Mutex<HashSet<String>>,
-    current_hotkey: Mutex<Option<String>>,
-    pending_capture: Mutex<Option<ImageDocument>>,
+    pending_editor: Mutex<Option<EditorPayload>>,
+    quick_capture: Mutex<Option<QuickCapture>>,
+    last_area: Mutex<Option<CaptureArea>>,
+    /// The app to hand focus back to when the quick bar closes
+    previous_app: Mutex<Option<i32>>,
 }
 
 fn expand_home(input: &str) -> PathBuf {
@@ -172,6 +215,9 @@ fn default_settings() -> AppSettings {
         save_folder,
         max_saved_exports: 30,
         open_at_login: false,
+        recapture_hotkey: "Alt+Shift+R".to_string(),
+        auto_redact: true,
+        keep_history: true,
     }
 }
 
@@ -351,123 +397,209 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
-#[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
-    fn CGPreflightScreenCaptureAccess() -> bool;
-    fn CGRequestScreenCaptureAccess() -> bool;
+fn open_editor(app: &AppHandle, payload: EditorPayload) {
+    *app.state::<AppState>().pending_editor.lock().unwrap() = Some(payload);
+    show_main_window(app);
+    // Brief yield so macOS WKWebView wakes from hidden state before event delivery
+    std::thread::sleep(Duration::from_millis(80));
+    let _ = app.emit("pinsnap:capture-ready", ());
 }
 
+fn report_capture_error(app: &AppHandle, error: &str) {
+    show_main_window(app);
+    std::thread::sleep(Duration::from_millis(80));
+    let _ = app.emit("pinsnap:capture-error", error);
+}
+
+#[cfg(target_os = "macos")]
 fn trigger_capture(app: AppHandle) {
     std::thread::spawn(move || {
-        #[cfg(target_os = "macos")]
-        {
-            // Without this check macOS still shows the crosshair, then discards the capture.
-            if unsafe { !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() } {
-                eprintln!("[PinSnap] Screen Recording permission is not granted");
-                show_main_window(&app);
-                std::thread::sleep(Duration::from_millis(80));
-                let _ = app.emit("pinsnap:capture-error", "screen-recording-permission");
-                return;
-            }
-
-            let main_win = app.get_webview_window("main");
-            let was_visible = main_win
-                .as_ref()
-                .and_then(|w| w.is_visible().ok())
-                .unwrap_or(false);
-            if was_visible {
-                if let Some(ref w) = main_win {
-                    let _ = w.hide();
-                }
-            }
-            std::thread::sleep(Duration::from_millis(120));
-
-            let tmp = std::env::temp_dir().join(format!(
-                "pinsnap-capture-{}.png",
-                Local::now().timestamp_millis()
-            ));
-            let output = Command::new("/usr/sbin/screencapture")
-                .args(["-i", "-r", "-t", "png", tmp.to_string_lossy().as_ref()])
-                .output();
-
-            match output {
-                Ok(out) if out.status.success() && tmp.exists() => {
-                    if let Some(mut doc) = read_image_doc(&tmp) {
-                        doc.source_label = Some("Screen Capture".to_string());
-                        doc.source_path = None;
-                        let _ = fs::remove_file(&tmp);
-                        {
-                            let state = app.state::<AppState>();
-                            *state.pending_capture.lock().unwrap() = Some(doc);
-                        }
-                        show_main_window(&app);
-                        // Brief yield so macOS WKWebView wakes from hidden state before event delivery
-                        std::thread::sleep(Duration::from_millis(80));
-                        let _ = app.emit("pinsnap:capture-ready", ());
-                        return;
-                    }
-                    let _ = fs::remove_file(&tmp);
-                }
-                Ok(out) => {
-                    let _ = fs::remove_file(&tmp);
-                    let err_msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    if !err_msg.is_empty() {
-                        show_main_window(&app);
-                        std::thread::sleep(Duration::from_millis(80));
-                        let _ = app.emit("pinsnap:capture-error", err_msg);
-                        return;
-                    }
-                }
-                Err(e) => {
-                    let _ = fs::remove_file(&tmp);
-                    show_main_window(&app);
-                    std::thread::sleep(Duration::from_millis(80));
-                    let _ = app.emit("pinsnap:capture-error", e.to_string());
-                    return;
-                }
-            }
-
-            if was_visible {
-                show_main_window(&app);
-            }
+        // Without this check macOS still shows the crosshair, then discards the capture.
+        if !macos::ensure_screen_access() {
+            report_capture_error(&app, "screen-recording-permission");
+            return;
         }
 
-        #[cfg(target_os = "windows")]
-        {
-            // On Windows, trigger Snipping Tool / clipboard capture fallback or show window
-            show_main_window(&app);
-            let _ = Command::new("cmd")
-                .args(["/C", "start", "ms-screenclip:"])
-                .spawn();
+        let state = app.state::<AppState>();
+        let main_win = app.get_webview_window("main");
+        // Capturing from inside PinSnap goes straight to the editor; otherwise show the quick bar.
+        let from_editor = main_win
+            .as_ref()
+            .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
+        retire_quick_bars(&app);
+        if from_editor {
+            if let Some(w) = &main_win {
+                let _ = w.hide();
+            }
+        } else {
+            *state.previous_app.lock().unwrap() = macos::frontmost_app();
+        }
+        std::thread::sleep(Duration::from_millis(120));
+
+        match macos::capture_interactive() {
+            Ok(Some(capture)) => {
+                *state.last_area.lock().unwrap() = capture.rect.map(|rect| CaptureArea {
+                    rect,
+                    doc: capture.doc.clone(),
+                });
+                if from_editor {
+                    open_editor(&app, EditorPayload::new(capture.doc));
+                } else {
+                    show_quick_bar(&app, capture.doc);
+                }
+            }
+            // Cancelled with Esc
+            Ok(None) => {
+                if from_editor {
+                    show_main_window(&app);
+                }
+            }
+            Err(err) => report_capture_error(&app, &err),
         }
     });
 }
 
-fn register_global_hotkey(app: &AppHandle, accelerator: &str) {
-    let app_clone = app.clone();
-    let acc = accelerator.trim().to_string();
+#[cfg(target_os = "windows")]
+fn trigger_capture(app: AppHandle) {
+    // Snipping Tool puts the image on the clipboard, ready to paste into PinSnap
+    show_main_window(&app);
+    let _ = Command::new("cmd")
+        .args(["/C", "start", "ms-screenclip:"])
+        .spawn();
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn trigger_capture(app: AppHandle) {
+    show_main_window(&app);
+}
+
+/// Captures the last area again and opens it next to the previous shot.
+#[cfg(target_os = "macos")]
+fn trigger_recapture(app: AppHandle) {
+    std::thread::spawn(move || {
+        if !macos::ensure_screen_access() {
+            report_capture_error(&app, "screen-recording-permission");
+            return;
+        }
+        let state = app.state::<AppState>();
+        let Some(area) = state.last_area.lock().unwrap().take() else {
+            report_capture_error(&app, "no-capture-area");
+            return;
+        };
+
+        let main_win = app.get_webview_window("main");
+        let was_visible = main_win
+            .as_ref()
+            .is_some_and(|w| w.is_visible().unwrap_or(false));
+        retire_quick_bars(&app);
+        if was_visible {
+            if let Some(w) = &main_win {
+                let _ = w.hide();
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+
+        match macos::capture_rect(area.rect) {
+            Ok(doc) => {
+                let mut payload = EditorPayload::new(doc.clone());
+                payload.before = Some(area.doc);
+                *state.last_area.lock().unwrap() = Some(CaptureArea {
+                    rect: area.rect,
+                    doc,
+                });
+                open_editor(&app, payload);
+            }
+            Err(err) => {
+                *state.last_area.lock().unwrap() = Some(area);
+                report_capture_error(&app, &err);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn trigger_recapture(app: AppHandle) {
+    std::thread::spawn(move || report_capture_error(&app, "Re-capture is only available on macOS"));
+}
+
+fn register_global_hotkeys(app: &AppHandle, settings: &AppSettings) {
+    let app = app.clone();
+    let hotkeys = [settings.hotkey.clone(), settings.recapture_hotkey.clone()];
     // Run off the main thread so tauri-plugin-global-shortcut's internal run_on_main_thread!
     // never deadlocks with setup() or synchronous IPC calls.
     std::thread::spawn(move || {
-        let state = app_clone.state::<AppState>();
-        let mut prev_guard = state.current_hotkey.lock().unwrap();
-        if let Some(prev) = prev_guard.take() {
-            let _ = app_clone.global_shortcut().unregister(prev.as_str());
-        }
-        if acc.is_empty() {
-            return;
-        }
-        match app_clone.global_shortcut().register(acc.as_str()) {
-            Ok(()) => {
-                eprintln!("[PinSnap] Registered global hotkey: {}", acc);
-                *prev_guard = Some(acc);
-            }
-            Err(err) => {
-                eprintln!("[PinSnap] Failed to register global hotkey '{}': {}", acc, err);
+        let _ = app.global_shortcut().unregister_all();
+        for hotkey in hotkeys.iter().map(|h| h.trim()).filter(|h| !h.is_empty()) {
+            match app.global_shortcut().register(hotkey) {
+                Ok(()) => eprintln!("[PinSnap] Registered global hotkey: {hotkey}"),
+                Err(err) => eprintln!("[PinSnap] Failed to register hotkey '{hotkey}': {err}"),
             }
         }
     });
+}
+
+static QUICK_BAR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Hides open quick bars at once. Each one closes itself after finishing its history save.
+fn retire_quick_bars(app: &AppHandle) {
+    for (label, win) in app.webview_windows() {
+        if label.starts_with("quickbar-") {
+            let _ = win.hide();
+            let _ = win.emit_to(label.as_str(), "pinsnap:quick-retire", ());
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn show_quick_bar(app: &AppHandle, doc: ImageDocument) {
+    const WIDTH: f64 = 372.0;
+    const HEIGHT: f64 = 116.0;
+    const MARGIN: f64 = 16.0;
+
+    let label = format!(
+        "quickbar-{}",
+        QUICK_BAR_COUNTER.fetch_add(1, Ordering::Relaxed)
+    );
+    *app.state::<AppState>().quick_capture.lock().unwrap() = Some(QuickCapture {
+        window_label: label.clone(),
+        doc: doc.clone(),
+    });
+
+    let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html#quickbar".into()))
+        .title("PinSnap")
+        .inner_size(WIDTH, HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .accept_first_mouse(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build();
+    let Ok(win) = win else {
+        open_editor(app, EditorPayload::new(doc));
+        return;
+    };
+
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| win.primary_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let scale = monitor.scale_factor();
+        let area = monitor.work_area();
+        let origin = area.position.to_logical::<f64>(scale);
+        let size = area.size.to_logical::<f64>(scale);
+        let _ = win.set_position(tauri::LogicalPosition::new(
+            origin.x + size.width - WIDTH - MARGIN,
+            origin.y + size.height - HEIGHT - MARGIN,
+        ));
+    }
+    let _ = win.show();
 }
 
 fn close_toast(app: &AppHandle) {
@@ -589,6 +721,59 @@ fn start_screenshot_watcher(app: &AppHandle, settings: &AppSettings) {
 }
 
 #[tauri::command]
+fn quick_capture_get(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Option<ImageDocument> {
+    let guard = state.quick_capture.lock().unwrap();
+    guard
+        .as_ref()
+        .filter(|q| q.window_label == window.label())
+        .map(|q| q.doc.clone())
+}
+
+#[tauri::command(async)]
+fn quick_capture_annotate(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    annotations: serde_json::Value,
+    history_id: Option<String>,
+    scanned: bool,
+) {
+    let quick = {
+        let state = app.state::<AppState>();
+        let mut guard = state.quick_capture.lock().unwrap();
+        guard.take_if(|q| q.window_label == window.label())
+    };
+    let _ = window.close();
+    if let Some(quick) = quick {
+        let mut payload = EditorPayload::new(quick.doc);
+        payload.annotations = annotations;
+        payload.history_id = history_id;
+        payload.scanned = scanned;
+        open_editor(&app, payload);
+    }
+}
+
+#[tauri::command(async)]
+fn quick_capture_close(app: AppHandle, window: tauri::WebviewWindow, restore_focus: bool) {
+    let state = app.state::<AppState>();
+    state
+        .quick_capture
+        .lock()
+        .unwrap()
+        .take_if(|q| q.window_label == window.label());
+    let _ = window.close();
+    let previous = state.previous_app.lock().unwrap().take();
+    #[cfg(target_os = "macos")]
+    if let (true, Some(pid)) = (restore_focus, previous) {
+        let _ = app.run_on_main_thread(move || macos::activate_app(pid));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (restore_focus, previous);
+}
+
+#[tauri::command]
 fn settings_get(state: tauri::State<'_, AppState>) -> AppSettings {
     state.settings.lock().unwrap().clone()
 }
@@ -610,8 +795,8 @@ fn settings_update(
     *state.settings.lock().unwrap() = next.clone();
     persist_settings(&app, &next);
 
-    if next.hotkey != prev.hotkey {
-        register_global_hotkey(&app, &next.hotkey);
+    if next.hotkey != prev.hotkey || next.recapture_hotkey != prev.recapture_hotkey {
+        register_global_hotkeys(&app, &next);
     }
     if next.watch_screenshots != prev.watch_screenshots
         || next.screenshot_folder != prev.screenshot_folder
@@ -658,8 +843,8 @@ fn open_screen_recording_settings() {
 }
 
 #[tauri::command]
-fn take_pending_capture(state: tauri::State<'_, AppState>) -> Option<ImageDocument> {
-    state.pending_capture.lock().unwrap().take()
+fn take_pending_capture(state: tauri::State<'_, AppState>) -> Option<EditorPayload> {
+    state.pending_editor.lock().unwrap().take()
 }
 
 #[tauri::command]
@@ -847,105 +1032,84 @@ fn clear_saved_exports(state: tauri::State<'_, AppState>) -> serde_json::Value {
 #[tauri::command]
 fn delete_saved_file(state: tauri::State<'_, AppState>, file_path: String) -> serde_json::Value {
     let settings = state.settings.lock().unwrap().clone();
-    let target = PathBuf::from(&file_path);
-    let save_dir = PathBuf::from(&settings.save_folder);
-    // Only allow deleting files inside PinSnap's own save folder
-    if target.starts_with(&save_dir) && target.is_file() {
-        let ok = fs::remove_file(&target).is_ok();
-        return serde_json::json!({ "ok": ok });
+    // Only allow deleting files inside PinSnap's own save folder. Resolve both paths first so
+    // "..", or a symlink, cannot point outside it.
+    if let (Ok(target), Ok(save_dir)) = (
+        fs::canonicalize(&file_path),
+        fs::canonicalize(&settings.save_folder),
+    ) {
+        if target.starts_with(&save_dir) && target.is_file() {
+            return serde_json::json!({ "ok": fs::remove_file(&target).is_ok() });
+        }
     }
     serde_json::json!({ "ok": false })
 }
 
-#[tauri::command]
-fn get_recent_captures(state: tauri::State<'_, AppState>, limit: Option<usize>) -> Vec<RecentCapture> {
-    let settings = state.settings.lock().unwrap().clone();
-    let max_items = limit.unwrap_or(5).clamp(1, 10);
-    let items = list_managed_exports(&settings.save_folder);
-
-    let mut out = Vec::new();
-    for (name, path, mtime_ms, _) in items.into_iter().take(max_items) {
-        if let Some(doc) = read_image_doc(&path) {
-            out.push(RecentCapture {
-                file_path: path.to_string_lossy().to_string(),
-                file_name: name,
-                preview_data_url: doc.data_url,
-                mtime_ms,
-            });
-        }
+/// `words` asks for per-word boxes without language correction, which the secret scan needs.
+#[tauri::command(async)]
+fn extract_text_ocr(app: AppHandle, data_url: String, words: Option<bool>) -> OcrRawResult {
+    let result = data_url_to_bytes(&data_url)
+        .and_then(|bytes| run_ocr(&app, &bytes, words.unwrap_or(false)));
+    match result {
+        Ok(raw) => OcrRawResult {
+            ok: true,
+            raw: Some(raw),
+            is_json: cfg!(target_os = "macos"),
+            error: None,
+        },
+        Err(error) => OcrRawResult {
+            ok: false,
+            raw: None,
+            is_json: false,
+            error: Some(error),
+        },
     }
-    out
 }
 
-#[tauri::command]
-fn extract_text_ocr(app: AppHandle, data_url: String) -> OcrRawResult {
-    let bytes = match data_url_to_bytes(&data_url) {
-        Ok(b) => b,
-        Err(e) => {
-            return OcrRawResult {
-                ok: false,
-                raw: None,
-                is_json: false,
-                error: Some(e),
-            }
-        }
-    };
+#[cfg(target_os = "macos")]
+fn run_ocr(app: &AppHandle, bytes: &[u8], words: bool) -> Result<String, String> {
+    let helper = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| dir.join("bin").join("pinsnap-ocr"))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| PathBuf::from("../build/bin/pinsnap-ocr"));
+    let mut command = Command::new(helper);
+    if words {
+        command.arg("--words");
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not start text recognition: {e}"))?;
+    // The helper reads all of stdin before writing, so this cannot deadlock.
+    child
+        .stdin
+        .take()
+        .ok_or("Text recognition has no input")?
+        .write_all(bytes)
+        .map_err(|e| e.to_string())?;
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
 
+#[cfg(target_os = "windows")]
+fn run_ocr(_app: &AppHandle, bytes: &[u8], words: bool) -> Result<String, String> {
+    if words {
+        return Err("Automatic secret detection is only available on macOS".into());
+    }
     let tmp = std::env::temp_dir().join(format!(
         "pinsnap-ocr-{}.png",
         Local::now().timestamp_millis()
     ));
-    if let Err(e) = fs::write(&tmp, bytes) {
-        return OcrRawResult {
-            ok: false,
-            raw: None,
-            is_json: false,
-            error: Some(e.to_string()),
-        };
-    }
-
-    #[cfg(target_os = "macos")]
-    let result = {
-        let mut candidates = Vec::new();
-        if let Ok(res_dir) = app.path().resource_dir() {
-            candidates.push(res_dir.join("bin").join("pinsnap-ocr"));
-        }
-        candidates.push(PathBuf::from("build/bin/pinsnap-ocr"));
-
-        let bin = candidates.into_iter().find(|p| p.exists());
-        match bin {
-            Some(helper) => match Command::new(helper).arg(&tmp).output() {
-                Ok(out) if out.status.success() => OcrRawResult {
-                    ok: true,
-                    raw: Some(String::from_utf8_lossy(&out.stdout).trim().to_string()),
-                    is_json: true,
-                    error: None,
-                },
-                Ok(out) => OcrRawResult {
-                    ok: false,
-                    raw: None,
-                    is_json: false,
-                    error: Some(String::from_utf8_lossy(&out.stderr).trim().to_string()),
-                },
-                Err(e) => OcrRawResult {
-                    ok: false,
-                    raw: None,
-                    is_json: false,
-                    error: Some(e.to_string()),
-                },
-            },
-            None => OcrRawResult {
-                ok: false,
-                raw: None,
-                is_json: false,
-                error: Some("Native OCR helper binary not found".into()),
-            },
-        }
-    };
-
-    #[cfg(target_os = "windows")]
-    let result = {
-        let ps = r#"
+    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    let ps = r#"
 param([string]$ImagePath)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
@@ -965,57 +1129,27 @@ $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 Write-Output $result.Text
 "#;
-        match Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", ps, tmp.to_string_lossy().as_ref()])
-            .output()
-        {
-            Ok(out) if out.status.success() => OcrRawResult {
-                ok: true,
-                raw: Some(String::from_utf8_lossy(&out.stdout).trim().to_string()),
-                is_json: false,
-                error: None,
-            },
-            Ok(out) => OcrRawResult {
-                ok: false,
-                raw: None,
-                is_json: false,
-                error: Some(String::from_utf8_lossy(&out.stderr).trim().to_string()),
-            },
-            Err(e) => OcrRawResult {
-                ok: false,
-                raw: None,
-                is_json: false,
-                error: Some(e.to_string()),
-            },
-        }
-    };
-
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let result = {
-        let _ = app;
-        OcrRawResult {
-            ok: false,
-            raw: None,
-            is_json: false,
-            error: Some("OCR is supported on macOS and Windows".into()),
-        }
-    };
-
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps, tmp.to_string_lossy().as_ref()])
+        .output();
     let _ = fs::remove_file(&tmp);
-    result
+    let out = out.map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-#[tauri::command]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn run_ocr(_app: &AppHandle, _bytes: &[u8], _words: bool) -> Result<String, String> {
+    Err("OCR is supported on macOS and Windows".into())
+}
+
+#[tauri::command(async)]
 fn annotate_toast_file(app: AppHandle, file_path: String) {
     close_toast(&app);
     if let Some(doc) = read_image_doc(Path::new(&file_path)) {
-        {
-            let state = app.state::<AppState>();
-            *state.pending_capture.lock().unwrap() = Some(doc);
-        }
-        show_main_window(&app);
-        std::thread::sleep(Duration::from_millis(80));
-        let _ = app.emit("pinsnap:capture-ready", ());
+        open_editor(&app, EditorPayload::new(doc));
     } else {
         show_main_window(&app);
     }
@@ -1065,8 +1199,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
+                .with_handler(|app, shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    let recapture = app
+                        .state::<AppState>()
+                        .settings
+                        .lock()
+                        .unwrap()
+                        .recapture_hotkey
+                        .parse::<Shortcut>();
+                    if recapture.is_ok_and(|r| r == *shortcut) {
+                        trigger_recapture(app.clone());
+                    } else {
                         trigger_capture(app.clone());
                     }
                 })
@@ -1085,15 +1231,19 @@ pub fn run() {
                 settings: Mutex::new(settings.clone()),
                 watcher: Mutex::new(None),
                 seen_files: Mutex::new(HashSet::new()),
-                current_hotkey: Mutex::new(None),
-                pending_capture: Mutex::new(None),
+                pending_editor: Mutex::new(None),
+                quick_capture: Mutex::new(None),
+                last_area: Mutex::new(None),
+                previous_app: Mutex::new(None),
             });
 
-            register_global_hotkey(&handle, &settings.hotkey);
+            register_global_hotkeys(&handle, &settings);
             start_screenshot_watcher(&handle, &settings);
 
             // Build resident Menu Bar / System Tray
             let capture_item = MenuItem::with_id(app, "capture", "Capture Region", true, None::<&str>)?;
+            let recapture_item =
+                MenuItem::with_id(app, "recapture", "Re-capture Last Area", true, None::<&str>)?;
             let open_item = MenuItem::with_id(app, "open", "Open PinSnap", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let watch_item = CheckMenuItem::with_id(
@@ -1112,6 +1262,7 @@ pub fn run() {
                 app,
                 &[
                     &capture_item,
+                    &recapture_item,
                     &open_item,
                     &sep1,
                     &watch_item,
@@ -1126,6 +1277,7 @@ pub fn run() {
                 .tooltip("PinSnap — Screenshot-to-Prompt Annotator")
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "capture" => trigger_capture(app.clone()),
+                    "recapture" => trigger_recapture(app.clone()),
                     "open" => show_main_window(app),
                     "watch" => {
                         let st = app.state::<AppState>();
@@ -1203,7 +1355,15 @@ pub fn run() {
             get_storage_stats,
             clear_saved_exports,
             delete_saved_file,
-            get_recent_captures,
+            history::history_create,
+            history::history_update,
+            history::history_list,
+            history::history_open,
+            history::history_delete,
+            history::history_clear,
+            quick_capture_get,
+            quick_capture_annotate,
+            quick_capture_close,
             extract_text_ocr,
             annotate_toast_file,
             dismiss_toast,

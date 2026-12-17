@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { EyeOff, Loader2, ShieldAlert } from 'lucide-react';
 import { remapAnnotationsForCrop, type CropRect } from '@shared/crop';
+import type { ArrowLine } from '@shared/rects';
 import {
   addArrow,
   addBlur,
@@ -18,9 +20,11 @@ import type {
   AccentColor,
   Annotation,
   AppSettings,
+  BlurAnnotation,
+  EditorPayload,
+  HistoryItem,
   ImageDocument,
   PromptFormat,
-  RecentCapture,
   ToolType,
 } from '@shared/types';
 import { AnnotationCanvas } from './components/AnnotationCanvas';
@@ -29,8 +33,10 @@ import { PromptSidebar } from './components/PromptSidebar';
 import { SettingsModal } from './components/SettingsModal';
 import { Toolbar } from './components/Toolbar';
 import { renderAnnotatedPng } from './lib/exportCanvas';
-import { composeSideBySide, cropImageDocument } from './lib/imageTransforms';
+import { buildHistorySave } from './lib/captureHistory';
+import { burnRedactions, composeSideBySide, cropImageDocument } from './lib/imageTransforms';
 import { createSampleUiScreenshot } from './lib/sampleScreenshot';
+import { scanForSecrets } from './lib/secretScan';
 
 interface CanvasSnapshot {
   doc: ImageDocument | null;
@@ -49,13 +55,27 @@ const INITIAL_HISTORY: HistoryState = {
   future: [],
 };
 
+/** One opened image and the history entry it is saved to. */
+interface EditorSession {
+  canSave: boolean;
+  discarded: boolean;
+  historyId: string | null;
+  /** What history already holds, to skip saving an entry that was only viewed */
+  saved: (CanvasSnapshot & { instruction: string }) | null;
+}
+
+const HISTORY_SAVE_DELAY_MS = 700;
+
+const isAutoRedaction = (a: Annotation) => a.kind === 'blur' && Boolean(a.auto);
+
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [isDark, setIsDark] = useState<boolean>(() =>
     window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
-  const [preCompareDoc, setPreCompareDoc] = useState<ImageDocument | null>(null);
-  const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>([]);
+  const [preCompare, setPreCompare] = useState<CanvasSnapshot | null>(null);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
+  const [scan, setScan] = useState<'idle' | 'running' | 'failed'>('idle');
   const [isRunningOcr, setIsRunningOcr] = useState(false);
   const [ocrCopied, setOcrCopied] = useState(false);
   const [isFloating, setIsFloating] = useState(false);
@@ -82,18 +102,64 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const compareFileInputRef = useRef<HTMLInputElement>(null);
   const dragBeforeRef = useRef<CanvasSnapshot | null>(null);
+  const settingsRef = useRef<AppSettings | null>(null);
+  settingsRef.current = settings;
+  const instructionRef = useRef(instruction);
+  instructionRef.current = instruction;
+  const sessionRef = useRef<EditorSession | null>(null);
+  const pendingSaveRef = useRef<(() => void) | null>(null);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  const refreshRecentCaptures = useCallback(() => {
-    void window.pinsnap?.getRecentCaptures(5).then((items) => {
-      if (items) setRecentCaptures(items);
-    });
+  const refreshHistoryItems = useCallback(() => {
+    // Wait for saves in progress, so the capture just closed is in the list
+    void saveQueueRef.current
+      .then(() => window.pinsnap?.historyList())
+      .then((items) => items && setHistoryItems(items))
+      .catch(() => {});
   }, []);
 
+  const flushHistorySave = useCallback(() => pendingSaveRef.current?.(), []);
+
+  // Captures taken through the quick bar arrive while this window is in the background
   useEffect(() => {
-    if (!doc) {
-      refreshRecentCaptures();
+    if (doc) return;
+    refreshHistoryItems();
+    window.addEventListener('focus', refreshHistoryItems);
+    return () => window.removeEventListener('focus', refreshHistoryItems);
+  }, [doc, refreshHistoryItems]);
+
+  // Save the open capture to history shortly after each change
+  const keepHistory = settings?.keepHistory ?? false;
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!doc || !session?.canSave || !keepHistory || scan !== 'idle') return;
+    const { saved } = session;
+    if (
+      saved &&
+      saved.doc === doc &&
+      saved.annotations === annotations &&
+      saved.instruction === instruction
+    ) {
+      return;
     }
-  }, [doc, refreshRecentCaptures]);
+
+    const save = () => {
+      if (pendingSaveRef.current !== save) return;
+      pendingSaveRef.current = null;
+      session.saved = { doc, annotations, instruction };
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          if (session.discarded) return;
+          const entry = await buildHistorySave(doc, annotations, instruction);
+          if (session.historyId) await window.pinsnap?.historyUpdate(session.historyId, entry);
+          else session.historyId = (await window.pinsnap?.historyCreate(entry)) ?? null;
+        })
+        .catch((err) => console.error('Could not save capture history', err));
+    };
+    pendingSaveRef.current = save;
+    const timer = setTimeout(save, HISTORY_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [doc, annotations, instruction, scan, keepHistory]);
 
   const flashStatus = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
     setStatusBanner({ text, tone });
@@ -136,28 +202,129 @@ export function App() {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
-  const loadNewDocument = useCallback((nextDoc: ImageDocument) => {
-    setPreCompareDoc(null);
-    setHistory({
-      past: [],
-      present: { doc: nextDoc, annotations: [] },
-      future: [],
-    });
+  const openDocument = useCallback(
+    async (
+      payload: Pick<EditorPayload, 'doc'> &
+        Partial<EditorPayload> & { /** false keeps the image out of history */ save?: boolean },
+    ) => {
+      const { doc: nextDoc, annotations: nextAnnotations = [], before } = payload;
+      const historyId = payload.historyId ?? null;
+      flushHistorySave();
+      pendingSaveRef.current = null;
+
+      const session: EditorSession = {
+        canSave: payload.save ?? true,
+        discarded: false,
+        historyId,
+        saved: historyId
+          ? {
+              doc: nextDoc,
+              annotations: nextAnnotations,
+              instruction: payload.instruction ?? instructionRef.current,
+            }
+          : null,
+      };
+      sessionRef.current = session;
+      dragBeforeRef.current = null;
+      setPreCompare(null);
+      setHistory({
+        past: [],
+        present: { doc: nextDoc, annotations: nextAnnotations },
+        future: [],
+      });
+      if (payload.instruction !== undefined) setInstruction(payload.instruction);
+      setSelectedId(null);
+      setHoveredId(null);
+      setZoom('fit');
+      setActiveTool('pin');
+
+      const autoRedact = settingsRef.current?.autoRedact ?? true;
+      const needsScan = autoRedact && !payload.scanned;
+      if (!needsScan && !before) {
+        setScan('idle');
+        return;
+      }
+
+      setScan('running');
+      let found: BlurAnnotation[] = [];
+      let foundBefore: BlurAnnotation[] = [];
+      let failed = false;
+      if (needsScan) {
+        try {
+          [found, foundBefore] = await Promise.all([
+            scanForSecrets(nextDoc),
+            before ? scanForSecrets(before) : [],
+          ]);
+        } catch (err) {
+          console.error('Secret check failed', err);
+          failed = true;
+        }
+      }
+      const combined = before
+        ? await composeSideBySide(
+            await burnRedactions(before, foundBefore),
+            await burnRedactions(nextDoc, found),
+            ['BEFORE', 'AFTER'],
+          )
+        : null;
+      if (sessionRef.current !== session) return;
+
+      // An image that could not be checked is never written to history
+      if (failed) session.canSave = false;
+      if (combined) {
+        setPreCompare({ doc: nextDoc, annotations: found });
+        setHistory({ past: [], present: { doc: combined, annotations: [] }, future: [] });
+      } else if (found.length > 0) {
+        // Add them to every undo step too, so undo cannot uncover a secret
+        const cover = (snapshot: CanvasSnapshot): CanvasSnapshot => ({
+          ...snapshot,
+          annotations: [...found, ...snapshot.annotations],
+        });
+        if (dragBeforeRef.current) dragBeforeRef.current = cover(dragBeforeRef.current);
+        setHistory((h) => ({
+          past: h.past.map(cover),
+          present: cover(h.present),
+          future: h.future.map(cover),
+        }));
+      }
+      setScan(failed ? 'failed' : 'idle');
+    },
+    [flushHistorySave],
+  );
+
+  const closeDocument = useCallback(() => {
+    sessionRef.current = null;
+    pendingSaveRef.current = null;
+    setScan('idle');
+    setPreCompare(null);
+    setHistory(INITIAL_HISTORY);
+    setInstruction('');
     setSelectedId(null);
     setHoveredId(null);
-    setZoom('fit');
-    setActiveTool('pin');
   }, []);
 
-  // Listen to Electron main events
+  /** Sharing has to wait until the secret check has covered what it finds. */
+  const isBlockedByScan = useCallback(() => {
+    if (scan !== 'running') return false;
+    flashStatus('Still checking for secrets. Try again in a moment.', 'err');
+    return true;
+  }, [scan, flashStatus]);
+
+  // Listen to native events
   useEffect(() => {
-    const offImg = window.pinsnap?.onImageLoaded((loadedDoc) => {
+    const offImg = window.pinsnap?.onImageLoaded((payload) => {
       setNeedsScreenPermission(false);
-      loadNewDocument(loadedDoc);
+      void openDocument({
+        ...payload,
+        // Only a reopened entry carries its own goal; a new capture keeps the current one
+        instruction: payload.instruction || undefined,
+      });
     });
     const offError = window.pinsnap?.onCaptureError((error) => {
       if (error === 'screen-recording-permission') {
         setNeedsScreenPermission(true);
+      } else if (error === 'no-capture-area') {
+        flashStatus('Drag to capture an area first, then re-capture it', 'err');
       } else {
         flashStatus(`Capture failed: ${error}`, 'err');
       }
@@ -170,7 +337,7 @@ export function App() {
       offError?.();
       offSettings?.();
     };
-  }, [loadNewDocument, flashStatus]);
+  }, [openDocument, flashStatus]);
 
   // History helpers (tracks both image crops and annotations so Cmd+Z reverts crops cleanly!)
   const commitAnnotations = useCallback((updater: (prev: Annotation[]) => Annotation[]) => {
@@ -225,18 +392,20 @@ export function App() {
         const dataUrl = reader.result as string;
         const img = new Image();
         img.onload = () => {
-          loadNewDocument({
-            dataUrl,
-            width: img.naturalWidth,
-            height: img.naturalHeight,
-            sourceLabel: file.name || 'Pasted Image',
+          void openDocument({
+            doc: {
+              dataUrl,
+              width: img.naturalWidth,
+              height: img.naturalHeight,
+              sourceLabel: file.name || 'Pasted Image',
+            },
           });
         };
         img.src = dataUrl;
       };
       reader.readAsDataURL(file);
     },
-    [loadNewDocument],
+    [openDocument],
   );
 
   // Global Paste listener (works anywhere when not typing in an input, or when pasting an image)
@@ -262,7 +431,7 @@ export function App() {
 
   // Export actions
   const handleCopyImage = useCallback(async () => {
-    if (!doc || isExporting) return;
+    if (!doc || isExporting || isBlockedByScan()) return;
     setIsExporting(true);
     try {
       const pngDataUrl = await renderAnnotatedPng(doc, annotations);
@@ -273,10 +442,10 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [doc, annotations, isExporting, flashStatus]);
+  }, [doc, annotations, isExporting, isBlockedByScan, flashStatus]);
 
   const handleCopyPromptAndSave = useCallback(async () => {
-    if (!doc || isExporting) return;
+    if (!doc || isExporting || isBlockedByScan()) return;
     setIsExporting(true);
     try {
       const pngDataUrl = await renderAnnotatedPng(doc, annotations);
@@ -301,10 +470,10 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [doc, annotations, promptFormat, instruction, isExporting, flashStatus]);
+  }, [doc, annotations, promptFormat, instruction, isExporting, isBlockedByScan, flashStatus]);
 
   const handleSaveDialog = useCallback(async () => {
-    if (!doc || isExporting) return;
+    if (!doc || isExporting || isBlockedByScan()) return;
     setIsExporting(true);
     try {
       const pngDataUrl = await renderAnnotatedPng(doc, annotations);
@@ -317,7 +486,7 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [doc, annotations, isExporting, flashStatus]);
+  }, [doc, annotations, isExporting, isBlockedByScan, flashStatus]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -438,8 +607,8 @@ export function App() {
     }
   };
 
-  const handleChangeRect = (id: string, rect: CropRect | null) => {
-    if (!rect) {
+  const handleChangeShape = (id: string, shape: CropRect | ArrowLine | null) => {
+    if (!shape) {
       const before = dragBeforeRef.current;
       dragBeforeRef.current = null;
       if (before) {
@@ -452,9 +621,7 @@ export function App() {
       ...h,
       present: {
         doc: h.present.doc,
-        annotations: h.present.annotations.map((a) =>
-          a.id === id && (a.kind === 'spotlight' || a.kind === 'blur') ? { ...a, ...rect } : a,
-        ),
+        annotations: h.present.annotations.map((a) => (a.id === id ? { ...a, ...shape } : a)),
       },
     }));
   };
@@ -469,7 +636,11 @@ export function App() {
   };
 
   const handleAddArrow = (line: { x1: number; y1: number; x2: number; y2: number }) => {
-    commitAnnotations((prev) => addArrow(prev, { ...line, color: activeColor }).annotations);
+    const createdId = createAnnotationId('arrow');
+    commitAnnotations(
+      (prev) => addArrow(prev, { id: createdId, ...line, color: activeColor }).annotations,
+    );
+    setSelectedId(createdId);
   };
 
   const handleAddBlur = (rect: { x: number; y: number; width: number; height: number }) => {
@@ -516,7 +687,7 @@ export function App() {
   };
 
   const handleApplyCrop = async (rect: CropRect) => {
-    if (!doc) return;
+    if (!doc || isBlockedByScan()) return;
     try {
       const croppedDoc = await cropImageDocument(doc, rect);
       commitSnapshot({
@@ -532,7 +703,7 @@ export function App() {
   };
 
   const handleCompareReferenceFile = (file: File) => {
-    if (!doc || !file.type.startsWith('image/')) return;
+    if (!doc || !file.type.startsWith('image/') || isBlockedByScan()) return;
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result as string;
@@ -544,10 +715,21 @@ export function App() {
           height: img.naturalHeight,
           sourceLabel: file.name,
         };
-        const current = preCompareDoc ?? doc;
-        setPreCompareDoc(current);
-        const combined = await composeSideBySide(refDoc, current);
-        commitSnapshot({ doc: combined, annotations: [] });
+        const current = preCompare ?? history.present;
+        try {
+          const found =
+            settings?.autoRedact === false ? [] : await scanForSecrets(refDoc);
+          // Flatten redactions first: the combined image starts without annotations
+          const combined = await composeSideBySide(
+            await burnRedactions(refDoc, found),
+            await burnRedactions(current.doc ?? doc, current.annotations),
+          );
+          setPreCompare(current);
+          commitSnapshot({ doc: combined, annotations: [] });
+        } catch {
+          flashStatus('Could not check the reference image for secrets', 'err');
+          return;
+        }
         setZoom('fit');
         flashStatus('Side-by-side compare ready — drop pins on either side');
       };
@@ -557,10 +739,9 @@ export function App() {
   };
 
   const handleToggleCompare = () => {
-    if (preCompareDoc) {
-      const restored = preCompareDoc;
-      setPreCompareDoc(null);
-      commitSnapshot({ doc: restored, annotations: [] });
+    if (preCompare) {
+      commitSnapshot(preCompare);
+      setPreCompare(null);
       setZoom('fit');
       flashStatus('Exited side-by-side compare');
     } else {
@@ -569,10 +750,12 @@ export function App() {
   };
 
   const handleRunOcr = async () => {
-    if (!doc || isRunningOcr) return;
+    if (!doc || isRunningOcr || isBlockedByScan()) return;
     setIsRunningOcr(true);
     try {
-      const res = await window.pinsnap?.extractTextOcr(doc.dataUrl);
+      const res = await window.pinsnap?.extractTextOcr(
+        (await burnRedactions(doc, annotations)).dataUrl,
+      );
       if (res?.ok && res.text) {
         const lineCount = res.text.split(/\r?\n/).filter(Boolean).length;
         setOcrCopied(true);
@@ -588,35 +771,41 @@ export function App() {
     }
   };
 
-  const handleOpenRecent = async (filePath: string) => {
-    const loaded = await window.pinsnap?.readImageFile(filePath);
-    if (loaded) {
-      loadNewDocument(loaded);
-    } else {
-      flashStatus('Could not open that screenshot', 'err');
-      refreshRecentCaptures();
+  const handleOpenHistory = async (id: string) => {
+    try {
+      await openDocument(await window.pinsnap!.historyOpen(id));
+    } catch {
+      flashStatus('Could not open that capture', 'err');
+      refreshHistoryItems();
     }
   };
 
-  const handleDeleteRecent = async (filePath: string) => {
-    const res = await window.pinsnap?.deleteSavedFile(filePath);
-    if (res?.ok) {
-      flashStatus('Deleted screenshot');
-      refreshRecentCaptures();
+  const handleDeleteHistory = async (id: string) => {
+    try {
+      await window.pinsnap?.historyDelete(id);
+      flashStatus('Deleted capture');
+    } catch {
+      flashStatus('Could not delete that capture', 'err');
     }
+    refreshHistoryItems();
   };
 
-  const handleDiscardCapture = async () => {
+  const handleDiscardCapture = () => {
     const sourcePath = doc?.sourcePath;
-    if (sourcePath) {
-      await window.pinsnap?.deleteSavedFile(sourcePath);
+    if (sourcePath) void window.pinsnap?.deleteSavedFile(sourcePath);
+
+    const session = sessionRef.current;
+    if (session) {
+      session.discarded = true;
+      // Runs after any save in progress, which may be what creates the entry
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          if (session.historyId) await window.pinsnap?.historyDelete(session.historyId);
+        })
+        .catch((err) => console.error('Could not delete capture from history', err));
     }
-    setPreCompareDoc(null);
-    setHistory(INITIAL_HISTORY);
-    setInstruction('');
-    setSelectedId(null);
-    setHoveredId(null);
-    flashStatus(sourcePath ? 'Deleted screenshot' : 'Discarded screenshot');
+    closeDocument();
+    flashStatus('Discarded screenshot');
   };
 
   const handleUpdateNote = (id: string, note: string) => {
@@ -658,6 +847,8 @@ export function App() {
       flashStatus('Press ⌘V / Ctrl+V to paste directly from clipboard');
     }
   };
+
+  const autoRedactionCount = annotations.filter(isAutoRedaction).length;
 
   const isMac = window.pinsnap?.platform === 'darwin';
   const hotkeyLabel = (settings?.hotkey ?? 'Alt+Shift+2')
@@ -705,21 +896,19 @@ export function App() {
       <Toolbar
         hasImage={Boolean(doc)}
         sourceLabel={doc?.sourceLabel}
-        hasAnnotations={annotations.length > 0}
-        isComparing={Boolean(preCompareDoc)}
+        hasAnnotations={annotations.some((a) => !isAutoRedaction(a))}
+        isComparing={Boolean(preCompare)}
         isRunningOcr={isRunningOcr}
         ocrCopied={ocrCopied}
         isFloating={isFloating}
         onGoHome={() => {
-          setPreCompareDoc(null);
-          setHistory(INITIAL_HISTORY);
-          setInstruction('');
-          setSelectedId(null);
-          setHoveredId(null);
+          flushHistorySave();
+          closeDocument();
         }}
-        onDiscardCapture={() => void handleDiscardCapture()}
+        onDiscardCapture={handleDiscardCapture}
         onClearAnnotations={() => {
-          commitAnnotations(() => []);
+          // Detected secrets stay covered; they have their own button
+          commitAnnotations((prev) => prev.filter(isAutoRedaction));
           setSelectedId(null);
           setHoveredId(null);
         }}
@@ -761,7 +950,7 @@ export function App() {
               onAddArrow={handleAddArrow}
               onAddBlur={handleAddBlur}
               onAddSpotlight={handleAddSpotlight}
-              onChangeRect={handleChangeRect}
+              onChangeShape={handleChangeShape}
               onAddText={handleAddText}
               onUpdateText={handleUpdateText}
               onPickColorHex={handlePickColorHex}
@@ -795,16 +984,17 @@ export function App() {
         ) : (
           <EmptyState
             hotkeyLabel={hotkeyLabel}
-            recentCaptures={recentCaptures}
+            historyItems={historyItems}
+            keepHistory={keepHistory}
             onCapture={() => void handleCapture()}
             onPaste={() => void handlePasteButton()}
             onOpenFilePicker={() => fileInputRef.current?.click()}
             onLoadSample={() => {
-              loadNewDocument(createSampleUiScreenshot());
+              void openDocument({ doc: createSampleUiScreenshot(), save: false });
               flashStatus('Sample loaded — click anywhere to drop Pin #1');
             }}
-            onOpenRecent={(fp) => void handleOpenRecent(fp)}
-            onDeleteRecent={(fp) => void handleDeleteRecent(fp)}
+            onOpenHistory={(id) => void handleOpenHistory(id)}
+            onDeleteHistory={(id) => void handleDeleteHistory(id)}
           />
         )}
       </main>
@@ -815,6 +1005,48 @@ export function App() {
           <div className="px-5 py-2.5 rounded-xl bg-[#111318]/90 text-white text-[14px] font-semibold shadow-xl">
             Drop screenshot to annotate in PinSnap
           </div>
+        </div>
+      )}
+
+      {/* Secret check result */}
+      {doc && (scan !== 'idle' || autoRedactionCount > 0) && (
+        <div
+          role="status"
+          className="fixed top-14 left-3.5 z-30 flex items-center gap-2 h-8 pl-3 pr-1.5 rounded-full text-[12px] font-medium border shadow-md"
+          style={{
+            backgroundColor: 'var(--surface-elevated)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          {scan === 'running' ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span className="pr-2">Checking for secrets…</span>
+            </>
+          ) : scan === 'failed' ? (
+            <>
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
+              <span className="pr-2">Not checked for secrets</span>
+            </>
+          ) : (
+            <>
+              <EyeOff className="w-3.5 h-3.5 text-[#F43F5E]" />
+              <span>
+                {autoRedactionCount} possible {autoRedactionCount === 1 ? 'secret' : 'secrets'}{' '}
+                hidden
+              </span>
+              <button
+                type="button"
+                onClick={() => commitAnnotations((prev) => prev.filter((a) => !isAutoRedaction(a)))}
+                title="Uncover all of them. To uncover one, select it and press Delete."
+                className="h-6 px-2.5 rounded-full cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Show all
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -870,6 +1102,7 @@ export function App() {
               flashStatus('Settings saved');
             }
           }}
+          onHistoryCleared={refreshHistoryItems}
           onClose={() => setSettingsOpen(false)}
         />
       )}

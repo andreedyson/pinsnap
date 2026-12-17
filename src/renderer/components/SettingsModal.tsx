@@ -6,6 +6,7 @@ import type { AppSettings, PromptFormat, StorageStats } from '@shared/types';
 interface SettingsModalProps {
   settings: AppSettings;
   onSave: (patch: Partial<AppSettings>) => Promise<void>;
+  onHistoryCleared: () => void;
   onClose: () => void;
 }
 
@@ -16,7 +17,7 @@ const HOTKEY_PRESETS = [
   'CommandOrControl+Shift+2',
 ];
 
-export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps) {
+export function SettingsModal({ settings, onSave, onHistoryCleared, onClose }: SettingsModalProps) {
   const [hotkey, setHotkey] = useState(settings.hotkey);
   const [watchScreenshots, setWatchScreenshots] = useState(settings.watchScreenshots);
   const [screenshotFolder, setScreenshotFolder] = useState(settings.screenshotFolder);
@@ -26,6 +27,10 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
   );
   const [maxSavedExports, setMaxSavedExports] = useState<number>(settings.maxSavedExports ?? 30);
   const [openAtLogin, setOpenAtLogin] = useState<boolean>(settings.openAtLogin ?? false);
+  const [recaptureHotkey, setRecaptureHotkey] = useState(settings.recaptureHotkey);
+  const [autoRedact, setAutoRedact] = useState(settings.autoRedact);
+  const [keepHistory, setKeepHistory] = useState(settings.keepHistory);
+  const [historyCleared, setHistoryCleared] = useState(false);
   const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
   const [clearingStorage, setClearingStorage] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -63,6 +68,9 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
         defaultPromptFormat,
         maxSavedExports,
         openAtLogin,
+        recaptureHotkey: recaptureHotkey.trim(),
+        autoRedact,
+        keepHistory,
       });
       onClose();
     } finally {
@@ -100,7 +108,7 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
           </button>
         </div>
 
-        <div className="p-4 space-y-4 text-[13px]">
+        <div className="p-4 space-y-4 text-[13px] overflow-y-auto max-h-[calc(100vh-150px)]">
           {/* Global Capture Hotkey */}
           <div className="space-y-1.5">
             <label className="block text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
@@ -135,6 +143,105 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Re-capture Hotkey */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="recapture-hotkey"
+              className="block text-[12px] font-medium"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Re-capture Last Area Shortcut
+            </label>
+            <input
+              id="recapture-hotkey"
+              type="text"
+              value={recaptureHotkey}
+              onChange={(e) => setRecaptureHotkey(e.target.value)}
+              className="w-full h-8 px-2.5 rounded-md border text-[12.5px] font-mono outline-none select-text"
+              style={{
+                backgroundColor: 'var(--surface-canvas)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-3 pt-2 border-t"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <div className="text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                Hide secrets automatically
+              </div>
+              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                Cover emails, API keys, passwords and card numbers in new images
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoRedact}
+              aria-label="Hide secrets automatically"
+              onClick={() => setAutoRedact((v) => !v)}
+              className="w-10 h-5.5 rounded-full transition-colors relative cursor-pointer shrink-0"
+              style={{
+                backgroundColor: autoRedact ? '#F43F5E' : 'var(--border-strong)',
+              }}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                  autoRedact ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-3 pt-2 border-t"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <div className="text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                Keep capture history
+              </div>
+              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                Last 30 captures, stored only on this computer
+              </div>
+              <button
+                type="button"
+                disabled={historyCleared}
+                onClick={() => {
+                  void window.pinsnap?.historyClear().then(() => {
+                    setHistoryCleared(true);
+                    onHistoryCleared();
+                  });
+                }}
+                className="mt-1 text-[11.5px] font-medium cursor-pointer hover:underline disabled:no-underline disabled:cursor-default"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {historyCleared ? 'History cleared' : 'Clear history'}
+              </button>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={keepHistory}
+              aria-label="Keep capture history"
+              onClick={() => setKeepHistory((v) => !v)}
+              className="w-10 h-5.5 rounded-full transition-colors relative cursor-pointer shrink-0"
+              style={{
+                backgroundColor: keepHistory ? '#F43F5E' : 'var(--border-strong)',
+              }}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                  keepHistory ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Launch at Login */}

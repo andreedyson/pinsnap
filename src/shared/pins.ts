@@ -119,7 +119,7 @@ export function addArrow(
 
 export function addBlur(
   annotations: Annotation[],
-  params: { x: number; y: number; width: number; height: number; intensity?: number; id?: string },
+  params: { x: number; y: number; width: number; height: number; id?: string },
 ): { annotations: Annotation[]; blur: BlurAnnotation } {
   const blur: BlurAnnotation = {
     id: params.id ?? createAnnotationId('blur'),
@@ -128,7 +128,6 @@ export function addBlur(
     y: clamp01(params.y),
     width: clamp01(params.width),
     height: clamp01(params.height),
-    intensity: params.intensity ?? 14,
   };
   return { annotations: [...annotations, blur], blur };
 }

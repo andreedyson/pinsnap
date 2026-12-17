@@ -1,6 +1,16 @@
+import AppKit
 import Foundation
 import Vision
-import AppKit
+
+struct OcrWord: Encodable {
+    /// UTF-16 offsets into the block text, so JavaScript can index with them directly
+    let s: Int
+    let e: Int
+    let x: Double
+    let y: Double
+    let w: Double
+    let h: Double
+}
 
 struct OcrBlock: Encodable {
     let text: String
@@ -8,55 +18,68 @@ struct OcrBlock: Encodable {
     let y: Double
     let w: Double
     let h: Double
+    let words: [OcrWord]?
 }
 
-guard CommandLine.arguments.count > 1 else {
-    fputs("Usage: pinsnap-ocr <image-path>\n", stderr)
+func fail(_ message: String) -> Never {
+    fputs("\(message)\n", stderr)
     exit(1)
 }
 
-let imagePath = CommandLine.arguments[1]
-let imageURL = URL(fileURLWithPath: imagePath)
+// The image arrives on stdin so an unredacted copy is never written to disk for OCR.
+// --words adds per-word boxes and turns off language correction, which would "fix" API keys.
+let wantsWords = CommandLine.arguments.contains("--words")
+let imageData = FileHandle.standardInput.readDataToEndOfFile()
 
-guard let imageSource = CGImageSourceCreateWithURL(imageURL as CFURL, nil),
+guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil),
       let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
-    fputs("Could not load image\n", stderr)
-    exit(1)
+    fail("Could not load image")
 }
 
 let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
-request.usesLanguageCorrection = true
+request.usesLanguageCorrection = !wantsWords
+request.minimumTextHeight = 0
 
-let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-do {
-    try handler.perform([request])
-    let observations = request.results ?? []
-    var blocks: [OcrBlock] = []
-    blocks.reserveCapacity(observations.count)
+/// Vision uses a bottom-left origin; the app uses top-left.
+func topY(_ box: CGRect) -> Double {
+    Double(max(0.0, min(1.0, 1.0 - box.origin.y - box.size.height)))
+}
 
-    for obs in observations {
-        guard let candidate = obs.topCandidates(1).first else { continue }
-        let trimmed = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { continue }
-        let box = obs.boundingBox
-        // Convert Vision bottom-left origin to top-down 0..1 coordinates
-        let topY = max(0.0, min(1.0, 1.0 - box.origin.y - box.size.height))
-        blocks.append(OcrBlock(
-            text: trimmed,
+func wordBoxes(_ candidate: VNRecognizedText) -> [OcrWord] {
+    let text = candidate.string
+    return text.split(whereSeparator: { $0.isWhitespace }).compactMap { word in
+        let range = word.startIndex..<word.endIndex
+        guard let observation = try? candidate.boundingBox(for: range) else { return nil }
+        let box = observation.boundingBox
+        return OcrWord(
+            s: range.lowerBound.utf16Offset(in: text),
+            e: range.upperBound.utf16Offset(in: text),
             x: Double(box.origin.x),
-            y: Double(topY),
+            y: topY(box),
             w: Double(box.size.width),
             h: Double(box.size.height)
-        ))
+        )
     }
+}
 
-    let encoder = JSONEncoder()
-    let data = try encoder.encode(blocks)
-    if let json = String(data: data, encoding: .utf8) {
-        print(json)
+do {
+    try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
+    let blocks: [OcrBlock] = (request.results ?? []).compactMap { obs in
+        guard let candidate = obs.topCandidates(1).first,
+              !candidate.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let box = obs.boundingBox
+        return OcrBlock(
+            text: candidate.string,
+            x: Double(box.origin.x),
+            y: topY(box),
+            w: Double(box.size.width),
+            h: Double(box.size.height),
+            words: wantsWords ? wordBoxes(candidate) : nil
+        )
     }
+    print(String(decoding: try JSONEncoder().encode(blocks), as: UTF8.self))
 } catch {
-    fputs("\(error.localizedDescription)\n", stderr)
-    exit(1)
+    fail(error.localizedDescription)
 }

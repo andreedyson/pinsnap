@@ -1,3 +1,13 @@
+export interface OcrWord {
+  /** UTF-16 offsets into the block text */
+  s: number;
+  e: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface OcrBlock {
   text: string;
   /** Normalized 0..1 top-down bounding box */
@@ -5,6 +15,7 @@ export interface OcrBlock {
   y: number;
   w: number;
   h: number;
+  words?: OcrWord[] | null;
 }
 
 interface VisualLine {

@@ -7,17 +7,19 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
-import type { RecentCapture } from '@shared/types';
+import { useState } from 'react';
+import type { HistoryItem } from '@shared/types';
 
 interface EmptyStateProps {
   hotkeyLabel: string;
-  recentCaptures: RecentCapture[];
+  historyItems: HistoryItem[];
+  keepHistory: boolean;
   onCapture: () => void;
   onPaste: () => void;
   onOpenFilePicker: () => void;
   onLoadSample: () => void;
-  onOpenRecent: (filePath: string) => void;
-  onDeleteRecent: (filePath: string) => void;
+  onOpenHistory: (id: string) => void;
+  onDeleteHistory: (id: string) => void;
 }
 
 function formatRelativeTime(mtimeMs: number): string {
@@ -34,14 +36,17 @@ function formatRelativeTime(mtimeMs: number): string {
 
 export function EmptyState({
   hotkeyLabel,
-  recentCaptures,
+  historyItems,
+  keepHistory,
   onCapture,
   onPaste,
   onOpenFilePicker,
   onLoadSample,
-  onOpenRecent,
-  onDeleteRecent,
+  onOpenHistory,
+  onDeleteHistory,
 }: EmptyStateProps) {
+  const [showAll, setShowAll] = useState(false);
+  const visibleItems = showAll ? historyItems : historyItems.slice(0, 4);
   const isMac = window.pinsnap?.platform === 'darwin';
 
   return (
@@ -298,9 +303,19 @@ export function EmptyState({
             >
               Recent Captures
             </h2>
+            {historyItems.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="ml-auto text-[12.5px] font-medium cursor-pointer hover:underline"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {showAll ? 'Show fewer' : `Show all ${historyItems.length}`}
+              </button>
+            )}
           </div>
 
-          {recentCaptures.length === 0 ? (
+          {historyItems.length === 0 ? (
             <div
               className="py-8 text-center text-[13px] rounded-xl border border-dashed"
               style={{
@@ -308,15 +323,17 @@ export function EmptyState({
                 color: 'var(--text-muted)',
               }}
             >
-              Your saved screenshots will appear here.
+              {keepHistory
+                ? 'Your captures will appear here.'
+                : 'Capture history is turned off in Settings.'}
             </div>
           ) : (
             <div className="grid grid-cols-4 gap-4">
-              {recentCaptures.slice(0, 4).map((item) => (
-                <article key={item.filePath} className="group relative min-w-0">
+              {visibleItems.map((item) => (
+                <article key={item.id} className="group relative min-w-0">
                   <button
                     type="button"
-                    onClick={() => onOpenRecent(item.filePath)}
+                    onClick={() => onOpenHistory(item.id)}
                     className="w-full text-left cursor-pointer block"
                   >
                     <div
@@ -328,7 +345,7 @@ export function EmptyState({
                     >
                       <img
                         src={item.previewDataUrl}
-                        alt={item.fileName}
+                        alt=""
                         className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                       />
                     </div>
@@ -336,10 +353,10 @@ export function EmptyState({
                       className="text-[12.5px] font-medium truncate"
                       style={{ color: 'var(--text-primary)' }}
                     >
-                      {item.fileName}
+                      {item.title}
                     </div>
                     <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      {formatRelativeTime(item.mtimeMs)}
+                      {formatRelativeTime(item.createdMs)}
                     </div>
                   </button>
 
@@ -347,10 +364,10 @@ export function EmptyState({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onDeleteRecent(item.filePath);
+                      onDeleteHistory(item.id);
                     }}
-                    title="Delete saved screenshot"
-                    aria-label={`Delete ${item.fileName}`}
+                    title="Delete capture"
+                    aria-label={`Delete ${item.title}`}
                     className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-[#10131B]/85 hover:bg-[#BE123C] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

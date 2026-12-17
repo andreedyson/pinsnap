@@ -1,13 +1,5 @@
 import type { Annotation, ImageDocument } from '@shared/types';
-
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = (err) => reject(err);
-    img.src = dataUrl;
-  });
-}
+import { burnRedactions, loadImage } from './imageTransforms';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -28,14 +20,15 @@ function drawRoundedRect(
 }
 
 /**
- * Renders the base screenshot + blur redactions + highlight boxes + arrows + numbered pins
+ * Renders the base screenshot + redactions + highlight boxes + arrows + numbered pins
  * at crisp 2x HiDPI resolution so exported PNGs look razor-sharp for humans & vision models.
  */
 export async function renderAnnotatedPng(
   doc: ImageDocument,
   annotations: Annotation[],
 ): Promise<string> {
-  const img = await loadImage(doc.dataUrl);
+  // Redact at the original resolution, so upscaling cannot smear covered pixels outwards
+  const img = await loadImage((await burnRedactions(doc, annotations)).dataUrl);
   const naturalW = img.naturalWidth || doc.width;
   const naturalH = img.naturalHeight || doc.height;
 
@@ -62,39 +55,7 @@ export async function renderAnnotatedPng(
   // Proportional sizing relative to canvas dimensions so pins/strokes look balanced on any screenshot
   const baseUnit = Math.max(12, Math.min(width, height) * 0.022);
 
-  // 2. Blur / Redact regions (true irreversible pixelation + gaussian softening)
-  for (const ann of annotations) {
-    if (ann.kind !== 'blur') continue;
-    const rx = Math.round(ann.x * width);
-    const ry = Math.round(ann.y * height);
-    const rw = Math.max(4, Math.round(ann.width * width));
-    const rh = Math.max(4, Math.round(ann.height * height));
-
-    const pixelSize = Math.max(8, Math.round(ann.intensity * scale * 0.85));
-    const tinyW = Math.max(2, Math.ceil(rw / pixelSize));
-    const tinyH = Math.max(2, Math.ceil(rh / pixelSize));
-
-    const off = document.createElement('canvas');
-    off.width = tinyW;
-    off.height = tinyH;
-    const offCtx = off.getContext('2d');
-    if (offCtx) {
-      offCtx.imageSmoothingEnabled = true;
-      offCtx.drawImage(canvas, rx, ry, rw, rh, 0, 0, tinyW, tinyH);
-
-      ctx.save();
-      drawRoundedRect(ctx, rx, ry, rw, rh, 6 * scale);
-      ctx.clip();
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(off, 0, 0, tinyW, tinyH, rx, ry, rw, rh);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.restore();
-      ctx.imageSmoothingEnabled = true;
-    }
-  }
-
-  // 2.5 Spotlight Dimming Mask (dims everything outside spotlight rectangles)
+  // 2. Spotlight Dimming Mask (dims everything outside spotlight rectangles)
   const spotlights = annotations.filter((a) => a.kind === 'spotlight');
   if (spotlights.length > 0) {
     ctx.save();

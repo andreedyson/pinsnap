@@ -1,3 +1,5 @@
+import type { OcrBlock } from './ocrMarkdown';
+
 export type ToolType =
   | 'pin'
   | 'box'
@@ -63,7 +65,8 @@ export interface BlurAnnotation {
   y: number;
   width: number;
   height: number;
-  intensity: number;
+  /** Added by the automatic secret check */
+  auto?: boolean;
 }
 
 export interface SpotlightAnnotation {
@@ -113,6 +116,12 @@ export interface AppSettings {
   maxSavedExports: number;
   /** Automatically launch PinSnap in the menu bar / tray on OS login */
   openAtLogin: boolean;
+  /** Captures the last area again and compares it with the previous shot */
+  recaptureHotkey: string;
+  /** Check every new image for secrets and cover them */
+  autoRedact: boolean;
+  /** Keep recent captures so they can be reopened */
+  keepHistory: boolean;
 }
 
 export interface StorageStats {
@@ -120,11 +129,29 @@ export interface StorageStats {
   totalBytes: number;
 }
 
-export interface RecentCapture {
-  filePath: string;
-  fileName: string;
+export interface HistoryItem {
+  id: string;
+  title: string;
   previewDataUrl: string;
-  mtimeMs: number;
+  createdMs: number;
+}
+
+export interface HistorySave {
+  /** Screenshot with redactions already painted in */
+  image: string;
+  thumbnail: string;
+  meta: { title: string; annotations: Annotation[]; instruction: string };
+}
+
+export interface EditorPayload {
+  doc: ImageDocument;
+  annotations: Annotation[];
+  instruction: string;
+  historyId: string | null;
+  /** True when the image was already checked for secrets */
+  scanned: boolean;
+  /** The earlier shot of the same area, for a before/after comparison */
+  before: ImageDocument | null;
 }
 
 export interface OcrResult {
@@ -184,7 +211,17 @@ export interface PinSnapAPI {
   getStorageStats: () => Promise<StorageStats>;
   clearSavedExports: () => Promise<{ removed: number; stats: StorageStats }>;
   deleteSavedFile: (filePath: string) => Promise<{ ok: boolean }>;
-  getRecentCaptures: (limit?: number) => Promise<RecentCapture[]>;
+
+  // Capture history
+  historyCreate: (save: HistorySave) => Promise<string>;
+  historyUpdate: (id: string, save: HistorySave) => Promise<void>;
+  historyList: () => Promise<HistoryItem[]>;
+  historyOpen: (id: string) => Promise<EditorPayload>;
+  historyDelete: (id: string) => Promise<void>;
+  historyClear: () => Promise<void>;
+
+  /** Text with per-word positions, for the secret check */
+  detectTextBlocks: (dataUrl: string) => Promise<OcrBlock[]>;
   extractTextOcr: (dataUrl: string) => Promise<OcrResult>;
 
   captureScreen: () => Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
@@ -200,6 +237,16 @@ export interface PinSnapAPI {
   savePngDialog: (dataUrl: string) => Promise<SaveResult>;
   readImageFile: (filePath: string) => Promise<ImageDocument | null>;
 
+  // Quick bar (called from the bar's own window)
+  quickCaptureGet: () => Promise<ImageDocument | null>;
+  quickCaptureAnnotate: (payload: {
+    annotations: Annotation[];
+    historyId: string | null;
+    scanned: boolean;
+  }) => Promise<void>;
+  quickCaptureClose: (restoreFocus: boolean) => Promise<void>;
+  onQuickRetire: (cb: () => void) => () => void;
+
   // Toast actions
   annotateToastFile: (filePath: string) => Promise<void>;
   dismissToast: () => Promise<void>;
@@ -211,7 +258,7 @@ export interface PinSnapAPI {
   windowClose: () => Promise<void>;
 
   // Events from main
-  onImageLoaded: (cb: (doc: ImageDocument) => void) => () => void;
+  onImageLoaded: (cb: (payload: EditorPayload) => void) => () => void;
   onCaptureError: (cb: (error: string) => void) => () => void;
   onCaptureOverlayData: (cb: (payload: CaptureSourcePayload) => void) => () => void;
   onToastPayload: (cb: (payload: ToastPayload) => void) => () => void;

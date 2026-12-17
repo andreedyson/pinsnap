@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capabilities for PinSnap windows","local":true,"windows":["main","toast","capture"],"permissions":["core:default","dialog:default","global-shortcut:default","autostart:default"]}}
+{"default":{"identifier":"default","description":"Default capabilities for PinSnap windows","local":true,"windows":["main","toast","capture","quickbar-*"],"permissions":["core:default","dialog:default","global-shortcut:default","autostart:default"]}}

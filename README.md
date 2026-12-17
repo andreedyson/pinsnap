@@ -67,8 +67,12 @@ No cluttered toolbars before you start — open PinSnap, pick one of 3 clear cap
   - **Pin (`1`)** — Click anywhere to drop a numbered badge, drag to reposition, delete with automatic `1..N` renumbering, and hover-sync with sidebar notes.
   - **Box (`2`)** — Highlight a UI region with a linked numbered note.
   - **Arrow (`3`)** — Crisp directional pointer arrow.
-  - **Blur / Redact (`4`)** — Permanently pixelate emails, API keys, or private text before sharing with AI tools.
+  - **Redact (`4`)** — Cover private text with a solid block. Nothing underneath is kept in the exported image.
   - **Live Contextual Hint** — A subtle 1-line hint above the dock tells you exactly what the active tool does.
+- **Quick Bar (macOS)** — After a shortcut capture, a small floating bar offers Copy, Annotate, Copy Text, and Discard without opening the editor.
+- **Automatic Secret Check (macOS)** — New images are checked on-device for emails, API keys, passwords, and card numbers, and matches are covered. Text detection can miss things, so look before you share.
+- **Capture History** — The last 30 captures stay reopenable with editable pins and notes. Covered areas are painted into the stored image, so the hidden text is never saved.
+- **Re-capture Last Area (macOS, `⌥⇧R`)** — Captures the same area again and shows before and after side by side.
 - **AI Prompt Composer**
   - Optional overall goal + 3 prompt formats (**Agent**, **Bullets**, **Compact**) with automatic 3×3 region labeling (`top-left`, `center`, `bottom-right`, etc.).
   - **One-click exports:** `Copy Prompt for AI` (`⌘↵`), `Copy Image` (`⌘⇧C`), and `Save PNG` (`⌘S`).

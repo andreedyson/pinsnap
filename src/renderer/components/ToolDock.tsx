@@ -53,9 +53,9 @@ const TOOLS: {
   },
   {
     id: 'blur',
-    label: 'Blur',
+    label: 'Redact',
     keyHint: '4',
-    hint: 'Drag over emails, keys, or private text to blur them',
+    hint: 'Drag over emails, keys, or private text to cover them permanently',
     Icon: Droplets,
   },
   {
