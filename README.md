@@ -5,8 +5,54 @@
 <h1 align="center">PinSnap</h1>
 
 <p align="center">
-  <strong>Cross-platform (macOS + Windows) screenshot-to-prompt annotator for AI coding &amp; UI workflows.</strong><br/>
-  Drop numbered pins, blur sensitive data, and copy a structured Markdown prompt + saved PNG path in one click.
+  <strong>Screenshot-to-prompt annotator for macOS &amp; Windows.</strong><br/>
+  Drop numbered pins on any UI, blur sensitive data, and copy a structured AI prompt + saved PNG path in one click.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS" />
+  <img src="https://img.shields.io/badge/Windows-NSIS%20%26%20Portable-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/Electron%20%2B%20React%20%2B%20Tailwind%20v4-6366F1?style=flat-square" alt="Tech Stack" />
+  <img src="https://img.shields.io/badge/License-MIT-10B981?style=flat-square" alt="MIT License" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/workspace.png" alt="PinSnap Annotation Workspace" width="960" />
+</p>
+
+---
+
+## Why PinSnap?
+
+When reviewing UI with coding agents (Claude Code, Codex, Cursor, T3 Code, ChatGPT), writing *"change the second card on the top right and fix the button alignment"* is slow and ambiguous.
+
+**PinSnap turns visual UI feedback into an unambiguous 3-step loop:**
+
+1. **Capture, Paste, or Drop** a screenshot (`⌘⇧2` / `⌘V` / drag & drop).
+2. **Click to drop numbered pins** (`1`, `2`, `3`…) and write short notes next to each pin.
+3. **Press `⌘↵` (`Copy Prompt for AI`)** — PinSnap flattens a crisp HiDPI PNG into `~/Pictures/PinSnap/` and copies a structured prompt with the exact file path to your clipboard.
+
+### Example Output Copied to Clipboard
+
+```markdown
+## UI Review & Requested Changes
+Annotated screenshot: `/Users/you/Pictures/PinSnap/pinsnap-20261217-124500.png`
+
+**Context:** Polish header spacing and alert hierarchy
+
+Please address each numbered pin marked on the screenshot:
+1. **[Pin #1 — top-right]** Increase horizontal padding and align with search bar
+2. **[Pin #2 — top-center]** Add subtle red tint badge so error spike stands out
+```
+
+---
+
+## Clean, Beginner-Friendly Home Screen
+
+No cluttered toolbars before you start — open PinSnap, pick one of 3 clear capture actions, or click **Try with a Sample Screenshot** to test everything in 2 seconds.
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="PinSnap Home Screen" width="880" />
 </p>
 
 ---
@@ -14,19 +60,24 @@
 ## Features
 
 - **Three Effortless Capture Flows**
-  - **Global Hotkey (`Cmd+Shift+2` on macOS / `Ctrl+Shift+2` on Windows):** Native interactive region capture (`screencapture -i -r`) on macOS and a crisp fullscreen region-selection overlay on Windows.
-  - **Instant Paste / Drag & Drop (`Cmd/Ctrl+V`):** Paste directly from your clipboard or drop any PNG/JPG/WebP without needing Screen Recording permission.
-  - **Auto Screenshot Folder Watcher:** Watches your OS screenshot folder (`com.apple.screencapture` / `~/Desktop` on macOS, `~/Pictures/Screenshots` on Windows) and pops a 5-second floating toast to annotate immediately.
-- **Studio-Grade HiDPI Annotation Canvas**
-  - **Numbered Pins (`1`)** with drag-to-reposition, hover-sync with sidebar notes, and clean auto-renumbering (`1..N`) on delete.
-  - **Highlight Box (`2`)**, **Directional Arrow (`3`)**, and **Blur / Redact (`4`)** for hiding emails, tokens, or API keys before sharing with AI agents.
-  - **2× HiDPI Flattened Export** so annotations stay razor-sharp for both humans and vision models.
-- **Right-Hand AI Prompt Composer**
-  - Optional 1-line overall instruction + 3 output formats (`Agent Prompt`, `Bullet List`, `Compact`) with automatic 3×3 region labeling (`top-right`, `center`, etc.).
-  - **`Copy Prompt + Saved Path` (`Cmd/Ctrl+Enter`):** Saves the 2× PNG to `~/Pictures/PinSnap/pinsnap-YYYYMMDD-HHMMSS.png` and copies the structured prompt with the exact file path to your clipboard.
-  - **`Copy Image` (`Cmd/Ctrl+Shift+C`)** & **`Save PNG…` (`Cmd/Ctrl+S`)**.
-- **Lightweight & Native-Feeling**
-  - Resident menu bar / system tray icon when idle, Light & Dark mode following OS appearance, and an interactive **Try Sample UI Screenshot** mode on first launch.
+  - **Global Shortcut (`⌘⇧2` on macOS / `Ctrl+Shift+2` on Windows):** Native interactive region capture (`screencapture -i -r`) on macOS and a fullscreen region-selection overlay on Windows. Customizable in Settings.
+  - **Instant Paste / Drag & Drop (`⌘V` / `Ctrl+V`):** Paste straight from your clipboard or drop any PNG/JPG/WebP — works immediately without Screen Recording permission.
+  - **Auto Screenshot Folder Watcher:** Watches your OS screenshot folder (`com.apple.screencapture` / `~/Desktop` on macOS, `~/Pictures/Screenshots` on Windows) and shows a 5-second floating toast to open new screenshots in PinSnap.
+- **Studio Canvas & Floating Tool Dock**
+  - **Pin (`1`)** — Click anywhere to drop a numbered badge, drag to reposition, delete with automatic `1..N` renumbering, and hover-sync with sidebar notes.
+  - **Box (`2`)** — Highlight a UI region with a linked numbered note.
+  - **Arrow (`3`)** — Crisp directional pointer arrow.
+  - **Blur / Redact (`4`)** — Permanently pixelate emails, API keys, or private text before sharing with AI tools.
+  - **Live Contextual Hint** — A subtle 1-line hint above the dock tells you exactly what the active tool does.
+- **AI Prompt Composer**
+  - Optional overall goal + 3 prompt formats (**Agent**, **Bullets**, **Compact**) with automatic 3×3 region labeling (`top-left`, `center`, `bottom-right`, etc.).
+  - **One-click exports:** `Copy Prompt for AI` (`⌘↵`), `Copy Image` (`⌘⇧C`), and `Save PNG` (`⌘S`).
+- **Storage-Friendly by Design**
+  - Built-in **Auto-Cleanup** keeps the latest `30` auto-saved PNGs by default (configurable to `Last 15`, `Last 30`, `Last 50`, or `All`, plus a 1-click **Clear** button in Settings with live file count & size).
+  - Exports are HiDPI-crisp up to `2400px` max edge so files stay sharp for vision models without bloating your disk.
+- **Native-Feeling & Lightweight**
+  - Lives quietly in your macOS menu bar / Windows system tray when idle.
+  - Automatic Light & Dark mode following OS appearance with an instant 1-click toggle.
 
 ---
 
@@ -36,48 +87,70 @@
 | --- | --- | --- |
 | Capture Screen Region (Global) | `⌘ ⇧ 2` | `Ctrl + Shift + 2` |
 | Paste Screenshot | `⌘ V` | `Ctrl + V` |
-| Numbered Pin / Box / Arrow / Blur | `1` / `2` / `3` / `4` | `1` / `2` / `3` / `4` |
+| Pin / Box / Arrow / Blur | `1` / `2` / `3` / `4` | `1` / `2` / `3` / `4` |
 | Undo / Redo | `⌘ Z` / `⌘ ⇧ Z` | `Ctrl + Z` / `Ctrl + Shift + Z` |
 | Zoom Fit | `⌘ 0` | `Ctrl + 0` |
 | Delete Selected Annotation | `Delete` / `Backspace` | `Delete` / `Backspace` |
-| Copy Prompt + Saved Path | `⌘ ↵` | `Ctrl + Enter` |
+| **Copy Prompt for AI** (Auto-Save + Copy) | `⌘ ↵` | `Ctrl + Enter` |
 | Copy Annotated PNG to Clipboard | `⌘ ⇧ C` | `Ctrl + Shift + C` |
 | Save PNG… | `⌘ S` | `Ctrl + S` |
 
 ---
 
-## Development & Packaging
+## Getting Started (Build from Source)
 
 Requires **Node.js 22+** and **pnpm 10+**.
 
 ```bash
-# Install dependencies
+# 1. Clone & install dependencies
+git clone https://github.com/andreedyson/pinsnap.git
+cd pinsnap
 pnpm install
 
-# Regenerate all macOS (.icns), Windows (.ico), and tray icons from assets/icon.svg
-pnpm build:icons
-
-# Typecheck & run unit tests
+# 2. Run typecheck & unit tests
 pnpm typecheck
 pnpm test
 
-# Build renderer + Electron main/preload
+# 3. Build renderer + Electron main/preload
 pnpm build
+```
 
-# Package macOS .app & .dmg (run on macOS)
+### Package Installers
+
+```bash
+# macOS (.app + .dmg for Apple Silicon)
 pnpm dist:mac
 
-# Package Windows NSIS installer & portable .exe (run on Windows)
+# Windows (NSIS installer .exe + portable .exe)
 pnpm dist:win
+
+# Regenerate all platform icons (.icns, .ico, tray PNGs) from assets/icon.svg
+pnpm build:icons
 ```
 
 ### Automated Cross-Platform Releases
 
-Pushing a version tag (e.g., `git tag v1.0.0 && git push --tags`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on both `macos-latest` and `windows-latest`, attaching `.dmg`, NSIS `.exe`, and portable `.exe` artifacts automatically.
+Tagging a release triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on both `macos-latest` and `windows-latest`, building and attaching `.dmg` + Windows `.exe` installers to the GitHub Release automatically:
 
-### macOS Permissions Note
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
 
-On first use of the global screen capture shortcut (`⌘⇧2`), macOS will prompt you to allow **Screen Recording** for PinSnap (*System Settings → Privacy & Security → Screen & System Audio Recording*). Clipboard paste (`⌘V`), drag-and-drop, and screenshot folder watching work immediately without Screen Recording permission.
+---
+
+## macOS Permissions Note
+
+- **Screen Recording:** On first use of `⌘⇧2`, macOS will prompt you to allow **Screen & System Audio Recording** for PinSnap (*System Settings → Privacy & Security → Screen & System Audio Recording*). Clipboard paste (`⌘V`), drag-and-drop, and folder watching work immediately without Screen Recording permission.
+- **Unsigned Local Builds:** If you build locally without an Apple Developer certificate and macOS Gatekeeper warns on first open, right-click `PinSnap.app` → **Open**, or run `xattr -cr /Applications/PinSnap.app`.
+
+---
+
+## Tech Stack
+
+- **Desktop:** Electron 35 + `electron-builder`
+- **Frontend:** React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Lucide Icons
+- **Testing:** Vitest (16 unit tests covering prompt formatting, pin renumbering, watcher filtering, and export retention)
 
 ---
 
