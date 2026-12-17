@@ -8,9 +8,10 @@
   "scripts": {
     "dev": "vite",
     "build:icons": "node scripts/generate-icons.mjs",
+    "build:ocr": "node scripts/build-ocr-helper.mjs",
     "build:renderer": "vite build",
     "build:electron": "tsc -p tsconfig.main.json",
-    "build": "pnpm build:renderer && pnpm build:electron",
+    "build": "pnpm build:renderer && pnpm build:electron && pnpm build:ocr",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",

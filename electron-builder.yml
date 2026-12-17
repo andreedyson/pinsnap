@@ -16,6 +16,9 @@ asar: true
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
+  extraResources:
+    - from: build/bin/pinsnap-ocr
+      to: bin/pinsnap-ocr
   hardenedRuntime: false
   gatekeeperAssess: false
   extendInfo:

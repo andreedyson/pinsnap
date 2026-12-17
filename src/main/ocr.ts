@@ -1,8 +1,22 @@
+import { app } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { OcrResult } from '../shared/types';
+
+function getMacOcrBinaryPath(): string | null {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, 'bin', 'pinsnap-ocr')]
+    : [path.join(__dirname, '../../build/bin/pinsnap-ocr')];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
 
 const MAC_VISION_SWIFT = `
 import Foundation
@@ -65,10 +79,13 @@ export async function extractTextFromImageBuffer(pngBuffer: Buffer): Promise<Ocr
 
   try {
     if (process.platform === 'darwin') {
+      const nativeBin = getMacOcrBinaryPath();
       const text = await new Promise<string>((resolve, reject) => {
+        const cmd = nativeBin ?? '/usr/bin/swift';
+        const args = nativeBin ? [tempPng] : ['-e', MAC_VISION_SWIFT, tempPng];
         execFile(
-          '/usr/bin/swift',
-          ['-e', MAC_VISION_SWIFT, tempPng],
+          cmd,
+          args,
           { timeout: 25_000, maxBuffer: 4 * 1024 * 1024 },
           (err, stdout, stderr) => {
             if (err) {
