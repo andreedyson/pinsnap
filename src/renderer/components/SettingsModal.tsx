@@ -10,9 +10,9 @@ interface SettingsModalProps {
 }
 
 const HOTKEY_PRESETS = [
-  'CommandOrControl+Shift+6',
   'Alt+Shift+2',
   'CommandOrControl+Shift+A',
+  'Alt+Shift+S',
   'CommandOrControl+Shift+2',
 ];
 

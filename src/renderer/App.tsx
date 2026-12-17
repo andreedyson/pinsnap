@@ -603,8 +603,9 @@ export function App() {
   };
 
   const isMac = window.pinsnap?.platform === 'darwin';
-  const hotkeyLabel = (settings?.hotkey ?? 'CommandOrControl+Shift+6')
+  const hotkeyLabel = (settings?.hotkey ?? 'Alt+Shift+2')
     .replace('CommandOrControl', isMac ? '⌘' : 'Ctrl')
+    .replace('Alt', isMac ? '⌥' : 'Alt')
     .replace('Shift', isMac ? '⇧' : 'Shift')
     .replace(/\+/g, isMac ? '' : '+');
 

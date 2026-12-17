@@ -163,7 +163,7 @@ fn default_settings() -> AppSettings {
         .to_string();
 
     AppSettings {
-        hotkey: "CommandOrControl+Shift+6".to_string(),
+        hotkey: "Alt+Shift+2".to_string(),
         watch_screenshots: true,
         screenshot_folder: detect_default_screenshot_folder(),
         default_prompt_format: "agent".to_string(),
@@ -370,7 +370,7 @@ fn trigger_capture(app: AppHandle) {
                 "pinsnap-capture-{}.png",
                 Local::now().timestamp_millis()
             ));
-            let status = Command::new("screencapture")
+            let status = Command::new("/usr/sbin/screencapture")
                 .args(["-i", "-r", tmp.to_string_lossy().as_ref()])
                 .status();
 
@@ -403,26 +403,29 @@ fn trigger_capture(app: AppHandle) {
 }
 
 fn register_global_hotkey(app: &AppHandle, accelerator: &str) {
-    let state = app.state::<AppState>();
-    let mut prev_guard = state.current_hotkey.lock().unwrap();
-    if let Some(prev) = prev_guard.take() {
-        let _ = app.global_shortcut().unregister(prev.as_str());
-    }
-    if accelerator.trim().is_empty() {
-        return;
-    }
-    let handle = app.clone();
-    if app
-        .global_shortcut()
-        .on_shortcut(accelerator, move |_app, _shortcut, event| {
-            if event.state == ShortcutState::Pressed {
-                trigger_capture(handle.clone());
+    let app_clone = app.clone();
+    let acc = accelerator.trim().to_string();
+    // Run off the main thread so tauri-plugin-global-shortcut's internal run_on_main_thread!
+    // never deadlocks with setup() or synchronous IPC calls.
+    std::thread::spawn(move || {
+        let state = app_clone.state::<AppState>();
+        let mut prev_guard = state.current_hotkey.lock().unwrap();
+        if let Some(prev) = prev_guard.take() {
+            let _ = app_clone.global_shortcut().unregister(prev.as_str());
+        }
+        if acc.is_empty() {
+            return;
+        }
+        match app_clone.global_shortcut().register(acc.as_str()) {
+            Ok(()) => {
+                eprintln!("[PinSnap] Registered global hotkey: {}", acc);
+                *prev_guard = Some(acc);
             }
-        })
-        .is_ok()
-    {
-        *prev_guard = Some(accelerator.to_string());
-    }
+            Err(err) => {
+                eprintln!("[PinSnap] Failed to register global hotkey '{}': {}", acc, err);
+            }
+        }
+    });
 }
 
 fn close_toast(app: &AppHandle) {
@@ -987,7 +990,15 @@ fn window_close(app: AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        trigger_capture(app.clone());
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
