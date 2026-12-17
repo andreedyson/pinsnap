@@ -438,6 +438,27 @@ export function App() {
     }
   };
 
+  const handleChangeRect = (id: string, rect: CropRect | null) => {
+    if (!rect) {
+      const before = dragBeforeRef.current;
+      dragBeforeRef.current = null;
+      if (before) {
+        setHistory((h) => ({ ...h, past: [...h.past.slice(-29), before], future: [] }));
+      }
+      return;
+    }
+    if (!dragBeforeRef.current) dragBeforeRef.current = history.present;
+    setHistory((h) => ({
+      ...h,
+      present: {
+        doc: h.present.doc,
+        annotations: h.present.annotations.map((a) =>
+          a.id === id && (a.kind === 'spotlight' || a.kind === 'blur') ? { ...a, ...rect } : a,
+        ),
+      },
+    }));
+  };
+
   const handleAddBox = (rect: { x: number; y: number; width: number; height: number }) => {
     const createdId = createAnnotationId('box');
     commitAnnotations((prev) =>
@@ -452,11 +473,15 @@ export function App() {
   };
 
   const handleAddBlur = (rect: { x: number; y: number; width: number; height: number }) => {
-    commitAnnotations((prev) => addBlur(prev, rect).annotations);
+    const createdId = createAnnotationId('blur');
+    commitAnnotations((prev) => addBlur(prev, { id: createdId, ...rect }).annotations);
+    setSelectedId(createdId);
   };
 
   const handleAddSpotlight = (rect: { x: number; y: number; width: number; height: number }) => {
-    commitAnnotations((prev) => addSpotlight(prev, rect).annotations);
+    const createdId = createAnnotationId('spot');
+    commitAnnotations((prev) => addSpotlight(prev, { id: createdId, ...rect }).annotations);
+    setSelectedId(createdId);
   };
 
   const handleAddText = (x: number, y: number): string => {
@@ -736,6 +761,7 @@ export function App() {
               onAddArrow={handleAddArrow}
               onAddBlur={handleAddBlur}
               onAddSpotlight={handleAddSpotlight}
+              onChangeRect={handleChangeRect}
               onAddText={handleAddText}
               onUpdateText={handleUpdateText}
               onPickColorHex={handlePickColorHex}
