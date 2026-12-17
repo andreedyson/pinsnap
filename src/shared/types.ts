@@ -79,6 +79,15 @@ export interface SpotlightAnnotation {
   height: number;
 }
 
+export type TextLook = 'filled' | 'light' | 'plain';
+export type TextSize = 's' | 'm' | 'l';
+
+export interface TextStyle {
+  color: AccentColor;
+  look: TextLook;
+  size: TextSize;
+}
+
 export interface TextAnnotation {
   id: string;
   kind: 'text';
@@ -87,6 +96,10 @@ export interface TextAnnotation {
   y: number;
   text: string;
   color: AccentColor;
+  /** Default: filled */
+  look?: TextLook;
+  /** Default: m */
+  size?: TextSize;
 }
 
 export type Annotation =

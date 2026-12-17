@@ -149,7 +149,10 @@ export function addSpotlight(
 
 export function addTextLabel(
   annotations: Annotation[],
-  params: { x: number; y: number; color: AccentColor; text?: string; id?: string },
+  params: { x: number; y: number; text?: string; id?: string } & Pick<
+    TextAnnotation,
+    'color' | 'look' | 'size'
+  >,
 ): { annotations: Annotation[]; label: TextAnnotation } {
   const label: TextAnnotation = {
     id: params.id ?? createAnnotationId('txt'),
@@ -157,6 +160,8 @@ export function addTextLabel(
     x: clamp01(params.x),
     y: clamp01(params.y),
     color: params.color,
+    look: params.look,
+    size: params.size,
     text: params.text ?? '',
   };
   return { annotations: [...annotations, label], label };

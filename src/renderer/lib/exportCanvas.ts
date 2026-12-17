@@ -1,4 +1,5 @@
 import type { Annotation, ImageDocument } from '@shared/types';
+import { getExportScale, getTextFontSize, getTextPaint, TEXT_LAYOUT } from '@shared/textStyle';
 import { burnRedactions, loadImage } from './imageTransforms';
 
 function drawRoundedRect(
@@ -33,9 +34,7 @@ export async function renderAnnotatedPng(
   const naturalH = img.naturalHeight || doc.height;
 
   // Render at crisp HiDPI up to 2400px on the longest edge — razor-sharp for vision models while keeping PNGs lightweight
-  const maxDimension = 2400;
-  const targetScale = Math.min(2, maxDimension / Math.max(naturalW, naturalH, 1));
-  const scale = Math.max(1, targetScale);
+  const scale = getExportScale(naturalW, naturalH);
   const width = Math.round(naturalW * scale);
   const height = Math.round(naturalH * scale);
 
@@ -170,32 +169,48 @@ export async function renderAnnotatedPng(
     if (ann.kind !== 'text' || !ann.text.trim()) continue;
     const tx = ann.x * width;
     const ty = ann.y * height;
-    const fontSize = Math.max(15, Math.min(28, Math.round(baseUnit * 0.85)));
+    const fontSize = getTextFontSize(naturalW, naturalH, ann.size);
+    const paint = getTextPaint(ann.color, ann.look);
 
     ctx.save();
     ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif`;
-    const metrics = ctx.measureText(ann.text);
-    const padX = Math.round(fontSize * 0.65);
-    const padY = Math.round(fontSize * 0.4);
-    const pillW = metrics.width + padX * 2;
-    const pillH = fontSize + padY * 2;
-
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-    ctx.shadowBlur = 10 * scale;
-    ctx.shadowOffsetY = 3 * scale;
-
-    drawRoundedRect(ctx, tx - pillW / 2, ty - pillH / 2, pillW, pillH, 8 * scale);
-    ctx.fillStyle = ann.color;
-    ctx.fill();
-    ctx.lineWidth = 2 * scale;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.stroke();
-
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(ann.text, tx, ty + scale * 0.5);
+    ctx.lineJoin = 'round';
+
+    if (paint.fill) {
+      const pillW = ctx.measureText(ann.text).width + fontSize * TEXT_LAYOUT.padX * 2;
+      const pillH = fontSize * (1 + TEXT_LAYOUT.padY * 2);
+      const border = fontSize * TEXT_LAYOUT.border;
+      // The border sits outside the pill, as in the editor
+      const drawPill = (grow: number) =>
+        drawRoundedRect(
+          ctx,
+          tx - pillW / 2 - grow,
+          ty - pillH / 2 - grow,
+          pillW + grow * 2,
+          pillH + grow * 2,
+          fontSize * TEXT_LAYOUT.radius + grow,
+        );
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      ctx.shadowBlur = fontSize * 0.5;
+      ctx.shadowOffsetY = fontSize * 0.15;
+      drawPill(border);
+      ctx.fillStyle = paint.border ?? paint.fill;
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      drawPill(0);
+      ctx.fillStyle = paint.fill;
+      ctx.fill();
+    }
+
+    if (paint.halo) {
+      ctx.strokeStyle = paint.halo;
+      ctx.lineWidth = fontSize * 0.22;
+      ctx.strokeText(ann.text, tx, ty);
+    }
+    ctx.fillStyle = paint.text;
+    ctx.fillText(ann.text, tx, ty);
     ctx.restore();
   }
 

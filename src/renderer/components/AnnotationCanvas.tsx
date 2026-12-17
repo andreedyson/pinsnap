@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type { CropRect } from '@shared/crop';
 import { clamp01 } from '@shared/pins';
+import { getExportScale, getTextFontSize, getTextPaint, TEXT_LAYOUT } from '@shared/textStyle';
 import {
   dragArrow,
   dragRect,
@@ -10,8 +11,15 @@ import {
   type RectDragMode,
   type ResizeHandle,
 } from '@shared/rects';
-import type { AccentColor, Annotation, ImageDocument, ToolType } from '@shared/types';
+import type {
+  AccentColor,
+  Annotation,
+  ImageDocument,
+  TextStyle,
+  ToolType,
+} from '@shared/types';
 import { REDACTION_COLOR } from '../lib/imageTransforms';
+import { TextStyleBar } from './TextStyleBar';
 import { ToolDock } from './ToolDock';
 
 interface AnnotationCanvasProps {
@@ -40,6 +48,9 @@ interface AnnotationCanvasProps {
   onChangeShape: (id: string, shape: CropRect | ArrowLine | null) => void;
   onAddText: (x: number, y: number) => string;
   onUpdateText: (id: string, text: string) => void;
+  onStyleText: (id: string, patch: Partial<TextStyle>) => void;
+  /** Removes a label that was left empty */
+  onDropEmptyText: (id: string) => void;
   onPickColorHex: (hex: string) => void;
   onApplyCrop: (rect: CropRect) => void;
   onDeleteAnnotation: (id: string) => void;
@@ -152,6 +163,8 @@ export function AnnotationCanvas({
   onChangeShape,
   onAddText,
   onUpdateText,
+  onStyleText,
+  onDropEmptyText,
   onPickColorHex,
   onApplyCrop,
   onDeleteAnnotation,
@@ -166,6 +179,10 @@ export function AnnotationCanvas({
   const [shapeDrag, setShapeDrag] = useState<ShapeDrag | null>(null);
   const dragMovedRef = useRef(false);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  /** Keeps a label under the cursor where it was grabbed, instead of centring it */
+  const grabOffsetRef = useRef({ x: 0, y: 0 });
+  const pressRef = useRef({ x: 0, y: 0 });
+  const openedTextRef = useRef(false);
   const [hoverColor, setHoverColor] = useState<{ hex: string; x: number; y: number } | null>(null);
 
   // Cache an offscreen 1:1 canvas whenever doc changes for 0ms Eyedropper sampling
@@ -317,6 +334,24 @@ export function AnnotationCanvas({
     setShapeDrag(null);
   };
 
+  const startPointDrag = (e: React.PointerEvent, id: string) => {
+    pressRef.current = { x: e.clientX, y: e.clientY };
+    dragMovedRef.current = false;
+    setDraggingPinId(id);
+  };
+
+  const openTextEditor = (id: string) => {
+    openedTextRef.current = true;
+    setEditingTextId(id);
+  };
+
+  const finishTextEditing = (id: string, text: string) => {
+    // Enter closes the input, which then blurs, so this can be called twice
+    if (editingTextId !== id) return;
+    setEditingTextId(null);
+    if (!text.trim()) onDropEmptyText(id);
+  };
+
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if (draggingPinId) return;
@@ -329,8 +364,9 @@ export function AnnotationCanvas({
     }
 
     if (activeTool === 'text') {
-      const newId = onAddText(pt.x, pt.y);
-      setEditingTextId(newId);
+      // While typing, a click elsewhere only finishes the current label
+      if (editingTextId) return;
+      openTextEditor(onAddText(pt.x, pt.y));
       return;
     }
 
@@ -372,8 +408,14 @@ export function AnnotationCanvas({
       return;
     }
     if (draggingPinId) {
+      if (!dragMovedRef.current) {
+        const { x, y } = pressRef.current;
+        if (Math.hypot(e.clientX - x, e.clientY - y) < DRAG_THRESHOLD) return;
+        dragMovedRef.current = true;
+      }
       const pt = getNormalizedPoint(e.clientX, e.clientY);
-      onMovePin(draggingPinId, pt.x, pt.y, false);
+      const offset = grabOffsetRef.current;
+      onMovePin(draggingPinId, pt.x + offset.x, pt.y + offset.y, false);
       return;
     }
     if (!draft) return;
@@ -387,8 +429,17 @@ export function AnnotationCanvas({
       return;
     }
     if (draggingPinId) {
-      const pt = getNormalizedPoint(e.clientX, e.clientY);
-      onMovePin(draggingPinId, pt.x, pt.y, true);
+      if (dragMovedRef.current) {
+        const pt = getNormalizedPoint(e.clientX, e.clientY);
+        const offset = grabOffsetRef.current;
+        onMovePin(draggingPinId, pt.x + offset.x, pt.y + offset.y, true);
+      } else if (
+        activeTool === 'text' &&
+        annotations.some((a) => a.id === draggingPinId && a.kind === 'text')
+      ) {
+        // A click, not a drag: edit the label
+        setEditingTextId(draggingPinId);
+      }
       setDraggingPinId(null);
       return;
     }
@@ -418,6 +469,13 @@ export function AnnotationCanvas({
     setDraft(null);
   };
 
+  /** Font size on screen for a label, so it looks the same here as in the export */
+  const labelFontSize = (size: TextStyle['size'] | undefined) =>
+    (getTextFontSize(doc.width, doc.height, size) * displayW) /
+    (doc.width * getExportScale(doc.width, doc.height));
+
+  const selectedLabel = annotations.find((a) => a.id === selectedId && a.kind === 'text');
+
   const cursorClass =
     activeTool === 'blur'
       ? 'cursor-cell'
@@ -438,6 +496,11 @@ export function AnnotationCanvas({
         <div
           ref={stageRef}
           onPointerDown={handleStagePointerDown}
+          onMouseDown={(e) => {
+            // The press that opens a text label would otherwise take focus back from its input
+            if (openedTextRef.current) e.preventDefault();
+            openedTextRef.current = false;
+          }}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
           onPointerCancel={() => endShapeDrag(true)}
@@ -890,6 +953,15 @@ export function AnnotationCanvas({
           {annotations.map((ann) => {
             if (ann.kind !== 'text') return null;
             const isEditing = editingTextId === ann.id;
+            const paint = getTextPaint(ann.color, ann.look);
+            const halo = paint.halo
+              ? [0, 45, 90, 135, 180, 225, 270, 315]
+                  .map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    return `${Math.cos(rad) * 0.1}em ${Math.sin(rad) * 0.1}em 0 ${paint.halo}`;
+                  })
+                  .join(', ')
+              : undefined;
             const isSelected = selectedId === ann.id;
 
             return (
@@ -898,27 +970,34 @@ export function AnnotationCanvas({
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onSelectChange(ann.id);
-                  if (activeTool === 'text' && !isEditing) {
-                    setEditingTextId(ann.id);
-                    return;
-                  }
                   if (!isEditing) {
-                    setDraggingPinId(ann.id);
+                    const pt = getNormalizedPoint(e.clientX, e.clientY);
+                    grabOffsetRef.current = { x: ann.x - pt.x, y: ann.y - pt.y };
+                    startPointDrag(e, ann.id);
                     stageRef.current?.setPointerCapture(e.pointerId);
                   }
                 }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setEditingTextId(ann.id);
+                // Not onDoubleClick: the drag's pointer capture sends that event to the stage
+                onMouseDown={(e) => {
+                  if (e.detail === 2 && !isEditing) openTextEditor(ann.id);
                 }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 rounded-lg px-2.5 py-1 text-white text-[13px] font-semibold ring-2 ring-white shadow-lg cursor-grab active:cursor-grabbing"
+                data-label={ann.id}
+                className="absolute -translate-x-1/2 -translate-y-1/2 font-semibold cursor-grab active:cursor-grabbing"
                 style={{
                   left: `${ann.x * 100}%`,
                   top: `${ann.y * 100}%`,
-                  backgroundColor: ann.color,
-                  boxShadow: isSelected
-                    ? `0 0 0 3px rgba(255,255,255,0.9), 0 0 0 5px ${ann.color}`
-                    : '0 4px 12px rgba(0, 0, 0, 0.35)',
+                  fontSize: labelFontSize(ann.size),
+                  lineHeight: 1,
+                  padding: `${TEXT_LAYOUT.padY}em ${TEXT_LAYOUT.padX}em`,
+                  borderRadius: `${TEXT_LAYOUT.radius}em`,
+                  color: paint.text,
+                  textShadow: halo,
+                  backgroundColor: paint.fill ?? 'transparent',
+                  boxShadow: paint.border
+                    ? `0 0 0 ${TEXT_LAYOUT.border}em ${paint.border}, 0 0.15em 0.6em rgba(0, 0, 0, 0.4)`
+                    : undefined,
+                  outline: isSelected ? '1.5px dashed #F43F5E' : undefined,
+                  outlineOffset: '0.3em',
                 }}
               >
                 {isEditing ? (
@@ -930,24 +1009,59 @@ export function AnnotationCanvas({
                     size={Math.max(8, ann.text.length + 1)}
                     onChange={(e) => onUpdateText(ann.id, e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
                       if (e.key === 'Enter' || e.key === 'Escape') {
                         e.stopPropagation();
-                        setEditingTextId(null);
-                        if (!ann.text.trim()) onDeleteAnnotation(ann.id);
+                        finishTextEditing(ann.id, ann.text);
                       }
                     }}
-                    onBlur={() => {
-                      setEditingTextId(null);
-                      if (!ann.text.trim()) onDeleteAnnotation(ann.id);
-                    }}
-                    className="bg-transparent text-white placeholder:text-white/70 outline-none text-[13px] font-semibold select-text min-w-[70px]"
+                    onBlur={() => finishTextEditing(ann.id, ann.text)}
+                    className="block bg-transparent p-0 text-center placeholder:text-current placeholder:opacity-60 outline-none font-semibold select-text"
+                    style={
+                      {
+                        font: 'inherit',
+                        color: 'inherit',
+                        lineHeight: 1.2,
+                        margin: '-0.1em 0',
+                        // Grow with the text; browsers without this use the size attribute
+                        fieldSizing: 'content',
+                      } as React.CSSProperties
+                    }
                   />
                 ) : (
-                  <span className="whitespace-nowrap">{ann.text || 'Label'}</span>
+                  <span className="block whitespace-pre">{ann.text || 'Label'}</span>
                 )}
               </div>
             );
           })}
+
+          {/* Style controls for the selected label */}
+          {selectedLabel?.kind === 'text' && !draggingPinId && (
+            <div
+              className="absolute z-30 -translate-x-1/2"
+              style={{
+                // Half the bar's width, so it stays over the screenshot near the sides
+                left: Math.max(
+                  Math.min(190, displayW / 2),
+                  Math.min(displayW - Math.min(190, displayW / 2), selectedLabel.x * displayW),
+                ),
+                top: (() => {
+                  const gap = labelFontSize(selectedLabel.size) * 0.9 + 14;
+                  const above = selectedLabel.y * displayH - gap - 38;
+                  return above >= 0 ? above : selectedLabel.y * displayH + gap;
+                })(),
+              }}
+            >
+              <TextStyleBar
+                label={selectedLabel}
+                onChange={(patch) => onStyleText(selectedLabel.id, patch)}
+                onDelete={() => {
+                  setEditingTextId(null);
+                  onDeleteAnnotation(selectedLabel.id);
+                }}
+              />
+            </div>
+          )}
 
           {/* Live Eyedropper Swatch Pill */}
           {activeTool === 'eyedropper' && hoverColor && (
@@ -979,7 +1093,8 @@ export function AnnotationCanvas({
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onSelectChange(ann.id);
-                  setDraggingPinId(ann.id);
+                  grabOffsetRef.current = { x: 0, y: 0 };
+                  startPointDrag(e, ann.id);
                   stageRef.current?.setPointerCapture(e.pointerId);
                 }}
                 onMouseEnter={() => onHoverChange(ann.id)}

@@ -25,6 +25,7 @@ import type {
   HistoryItem,
   ImageDocument,
   PromptFormat,
+  TextStyle,
   ToolType,
 } from '@shared/types';
 import { AnnotationCanvas } from './components/AnnotationCanvas';
@@ -84,6 +85,11 @@ export function App() {
   const annotations = history.present.annotations;
   const [activeTool, setActiveTool] = useState<ToolType>('pin');
   const [activeColor, setActiveColor] = useState<AccentColor>('#F43F5E');
+  /** Look and size of the last styled label, reused for the next one */
+  const [textStyle, setTextStyle] = useState<Pick<TextStyle, 'look' | 'size'>>({
+    look: 'filled',
+    size: 'm',
+  });
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
   const [instruction, setInstruction] = useState('');
   const [promptFormat, setPromptFormat] = useState<PromptFormat>('agent');
@@ -658,7 +664,7 @@ export function App() {
   const handleAddText = (x: number, y: number): string => {
     const createdId = createAnnotationId('txt');
     commitAnnotations((prev) =>
-      addTextLabel(prev, { id: createdId, x, y, color: activeColor }).annotations,
+      addTextLabel(prev, { id: createdId, x, y, color: activeColor, ...textStyle }).annotations,
     );
     setSelectedId(createdId);
     return createdId;
@@ -672,6 +678,40 @@ export function App() {
         annotations: updateTextLabel(h.present.annotations, id, text),
       },
     }));
+  };
+
+  const handleStyleText = (id: string, patch: Partial<TextStyle>) => {
+    const { color, ...rest } = patch;
+    if (color) setActiveColor(color);
+    setTextStyle((prev) => ({ ...prev, ...rest }));
+    setHistory((h) => {
+      const label = h.present.annotations.find((a) => a.id === id);
+      if (label?.kind !== 'text') return h;
+      const present = {
+        ...h.present,
+        annotations: h.present.annotations.map((a) => (a === label ? { ...label, ...patch } : a)),
+      };
+      // Styling a label before typing belongs to the same undo step as adding it
+      if (!label.text.trim()) return { ...h, present };
+      return { past: [...h.past.slice(-29), h.present], present, future: [] };
+    });
+  };
+
+  const handleDropEmptyText = (id: string) => {
+    setSelectedId(null);
+    setHistory((h) => {
+      if (!h.present.annotations.some((a) => a.id === id)) return h;
+      // Never typed into: take back the undo step that added it
+      const previous = h.past[h.past.length - 1];
+      if (previous && !previous.annotations.some((a) => a.id === id)) {
+        return { ...h, past: h.past.slice(0, -1), present: previous };
+      }
+      return {
+        past: [...h.past.slice(-29), h.present],
+        present: { ...h.present, annotations: deleteAnnotation(h.present.annotations, id) },
+        future: [],
+      };
+    });
   };
 
   const handlePickColorHex = (hex: string) => {
@@ -953,6 +993,8 @@ export function App() {
               onChangeShape={handleChangeShape}
               onAddText={handleAddText}
               onUpdateText={handleUpdateText}
+              onStyleText={handleStyleText}
+              onDropEmptyText={handleDropEmptyText}
               onPickColorHex={handlePickColorHex}
               onApplyCrop={(rect) => void handleApplyCrop(rect)}
               onDeleteAnnotation={handleDeleteAnnotation}
