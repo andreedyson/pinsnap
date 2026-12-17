@@ -101,6 +101,20 @@ No cluttered toolbars before you start — open PinSnap, pick one of 3 clear cap
 
 ---
 
+## Install
+
+### macOS (Homebrew — recommended)
+
+```bash
+brew install --cask andreedyson/tap/pinsnap
+```
+
+> **Unsigned open-source build:** If macOS Gatekeeper blocks launch, run `xattr -dr com.apple.quarantine /Applications/PinSnap.app` (or install with `brew install --cask --no-quarantine andreedyson/tap/pinsnap`).
+
+You can also download the latest `.dmg` directly from [GitHub Releases](https://github.com/andreedyson/pinsnap/releases/latest).
+
+---
+
 ## Getting Started (Build from Source)
 
 Requires **Node.js 22+** and **pnpm 10+**.
