@@ -1,4 +1,4 @@
-import { Camera, ClipboardPaste, Clock, Sparkles, Upload } from 'lucide-react';
+import { Camera, ClipboardPaste, Clock, Sparkles, Trash2, Upload } from 'lucide-react';
 import type { RecentCapture } from '@shared/types';
 
 interface EmptyStateProps {
@@ -9,6 +9,7 @@ interface EmptyStateProps {
   onOpenFilePicker: () => void;
   onLoadSample: () => void;
   onOpenRecent: (filePath: string) => void;
+  onDeleteRecent: (filePath: string) => void;
 }
 
 export function EmptyState({
@@ -19,6 +20,7 @@ export function EmptyState({
   onOpenFilePicker,
   onLoadSample,
   onOpenRecent,
+  onDeleteRecent,
 }: EmptyStateProps) {
   const isMac = window.pinsnap?.platform === 'darwin';
 
@@ -166,23 +168,38 @@ export function EmptyState({
             </div>
             <div className="flex items-center justify-center gap-2.5">
               {recentCaptures.map((item) => (
-                <button
+                <div
                   key={item.filePath}
-                  type="button"
-                  onClick={() => onOpenRecent(item.filePath)}
-                  title={`Open ${item.fileName}`}
-                  className="group relative w-[96px] h-[64px] rounded-lg overflow-hidden border transition-all cursor-pointer hover:border-[#F43F5E] hover:-translate-y-0.5 shadow-xs"
+                  className="group relative w-[96px] h-[64px] rounded-lg overflow-hidden border transition-all hover:border-[#F43F5E] hover:-translate-y-0.5 shadow-xs"
                   style={{
                     backgroundColor: 'var(--surface-panel)',
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  <img
-                    src={item.previewDataUrl}
-                    alt={item.fileName}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenRecent(item.filePath)}
+                    title={`Open ${item.fileName}`}
+                    className="w-full h-full block cursor-pointer"
+                  >
+                    <img
+                      src={item.previewDataUrl}
+                      alt={item.fileName}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteRecent(item.filePath);
+                    }}
+                    title="Delete saved screenshot"
+                    className="absolute top-1 right-1 w-5 h-5 rounded-md bg-black/75 hover:bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
               ))}
             </div>
           </div>

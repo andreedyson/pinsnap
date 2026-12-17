@@ -562,6 +562,27 @@ export function App() {
     }
   };
 
+  const handleDeleteRecent = async (filePath: string) => {
+    const res = await window.pinsnap?.deleteSavedFile(filePath);
+    if (res?.ok) {
+      flashStatus('Deleted screenshot');
+      refreshRecentCaptures();
+    }
+  };
+
+  const handleDiscardCapture = async () => {
+    const sourcePath = doc?.sourcePath;
+    if (sourcePath) {
+      await window.pinsnap?.deleteSavedFile(sourcePath);
+    }
+    setPreCompareDoc(null);
+    setHistory(INITIAL_HISTORY);
+    setInstruction('');
+    setSelectedId(null);
+    setHoveredId(null);
+    flashStatus(sourcePath ? 'Deleted screenshot' : 'Discarded screenshot');
+  };
+
   const handleUpdateNote = (id: string, note: string) => {
     setHistory((h) => ({
       ...h,
@@ -660,6 +681,7 @@ export function App() {
           setSelectedId(null);
           setHoveredId(null);
         }}
+        onDiscardCapture={() => void handleDiscardCapture()}
         onClearAnnotations={() => {
           commitAnnotations(() => []);
           setSelectedId(null);
@@ -745,6 +767,7 @@ export function App() {
               flashStatus('Sample loaded — click anywhere to drop Pin #1');
             }}
             onOpenRecent={(fp) => void handleOpenRecent(fp)}
+            onDeleteRecent={(fp) => void handleDeleteRecent(fp)}
           />
         )}
       </main>

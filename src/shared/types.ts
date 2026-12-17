@@ -183,6 +183,7 @@ export interface PinSnapAPI {
   selectFolder: (defaultPath?: string) => Promise<string | null>;
   getStorageStats: () => Promise<StorageStats>;
   clearSavedExports: () => Promise<{ removed: number; stats: StorageStats }>;
+  deleteSavedFile: (filePath: string) => Promise<{ ok: boolean }>;
   getRecentCaptures: (limit?: number) => Promise<RecentCapture[]>;
   extractTextOcr: (dataUrl: string) => Promise<OcrResult>;
 

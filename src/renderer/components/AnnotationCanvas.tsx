@@ -419,7 +419,34 @@ export function AnnotationCanvas({
                 fill="rgba(4, 6, 12, 0.74)"
                 mask="url(#pinsnap-spotlight-mask)"
               />
+              {draft && draft.tool === 'spotlight' && (
+                <rect
+                  x={Math.min(draft.x1, draft.x2) * displayW}
+                  y={Math.min(draft.y1, draft.y2) * displayH}
+                  width={Math.abs(draft.x2 - draft.x1) * displayW}
+                  height={Math.abs(draft.y2 - draft.y1) * displayH}
+                  rx={8}
+                  fill="rgba(255, 255, 255, 0.08)"
+                  stroke="#FFFFFF"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 4"
+                />
+              )}
             </svg>
+          )}
+
+          {/* Live dimension badge while dragging Spotlight */}
+          {draft && draft.tool === 'spotlight' && (
+            <div
+              className="absolute pointer-events-none z-30 px-2 py-0.5 rounded bg-[#14171F]/95 border border-white/25 text-white text-[11px] font-mono tabular-nums shadow-lg"
+              style={{
+                left: `${Math.min(82, Math.min(draft.x1, draft.x2) * 100)}%`,
+                top: `${Math.max(1, Math.min(draft.y1, draft.y2) * 100 - 5)}%`,
+              }}
+            >
+              {Math.round(Math.abs(draft.x2 - draft.x1) * doc.width)} ×{' '}
+              {Math.round(Math.abs(draft.y2 - draft.y1) * doc.height)}
+            </div>
           )}
 
           {/* Interactive Spotlight borders (click to select, double-click or Delete to remove) */}

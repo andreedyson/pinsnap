@@ -13,6 +13,7 @@ import {
   Settings,
   Square,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 
@@ -25,6 +26,7 @@ interface ToolbarProps {
   ocrCopied: boolean;
   isFloating: boolean;
   onGoHome: () => void;
+  onDiscardCapture: () => void;
   onClearAnnotations: () => void;
   onToggleCompare: () => void;
   onRunOcr: () => void;
@@ -48,6 +50,7 @@ export function Toolbar({
   ocrCopied,
   isFloating,
   onGoHome,
+  onDiscardCapture,
   onClearAnnotations,
   onToggleCompare,
   onRunOcr,
@@ -90,6 +93,21 @@ export function Toolbar({
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Home</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onDiscardCapture}
+              title="Discard this screenshot (and delete if saved)"
+              className="flex items-center gap-1 h-7 px-2 rounded-md text-[12px] font-medium border transition-colors cursor-pointer hover:bg-rose-500/15 hover:border-rose-500/50 hover:text-rose-400"
+              style={{
+                backgroundColor: 'var(--surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Discard</span>
             </button>
 
             {sourceLabel && (

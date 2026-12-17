@@ -58,6 +58,7 @@ export function installTauriBridge(): void {
     getStorageStats: () => invoke<StorageStats>('get_storage_stats'),
     clearSavedExports: () =>
       invoke<{ removed: number; stats: StorageStats }>('clear_saved_exports'),
+    deleteSavedFile: (filePath) => invoke<{ ok: boolean }>('delete_saved_file', { filePath }),
     getRecentCaptures: (limit) =>
       invoke<RecentCapture[]>('get_recent_captures', { limit: limit ?? 5 }),
 

@@ -790,6 +790,19 @@ fn clear_saved_exports(state: tauri::State<'_, AppState>) -> serde_json::Value {
 }
 
 #[tauri::command]
+fn delete_saved_file(state: tauri::State<'_, AppState>, file_path: String) -> serde_json::Value {
+    let settings = state.settings.lock().unwrap().clone();
+    let target = PathBuf::from(&file_path);
+    let save_dir = PathBuf::from(&settings.save_folder);
+    // Only allow deleting files inside PinSnap's own save folder
+    if target.starts_with(&save_dir) && target.is_file() {
+        let ok = fs::remove_file(&target).is_ok();
+        return serde_json::json!({ "ok": ok });
+    }
+    serde_json::json!({ "ok": false })
+}
+
+#[tauri::command]
 fn get_recent_captures(state: tauri::State<'_, AppState>, limit: Option<usize>) -> Vec<RecentCapture> {
     let settings = state.settings.lock().unwrap().clone();
     let max_items = limit.unwrap_or(5).clamp(1, 10);
@@ -1126,6 +1139,7 @@ pub fn run() {
             read_image_file,
             get_storage_stats,
             clear_saved_exports,
+            delete_saved_file,
             get_recent_captures,
             extract_text_ocr,
             annotate_toast_file,
