@@ -3,6 +3,11 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  formatOcrBlocksToMarkdown,
+  formatPlainOcrToMarkdown,
+  type OcrBlock,
+} from '../shared/ocrMarkdown';
 import type { OcrResult } from '../shared/types';
 
 function getMacOcrBinaryPath(): string | null {
@@ -80,7 +85,7 @@ export async function extractTextFromImageBuffer(pngBuffer: Buffer): Promise<Ocr
   try {
     if (process.platform === 'darwin') {
       const nativeBin = getMacOcrBinaryPath();
-      const text = await new Promise<string>((resolve, reject) => {
+      const raw = await new Promise<string>((resolve, reject) => {
         const cmd = nativeBin ?? '/usr/bin/swift';
         const args = nativeBin ? [tempPng] : ['-e', MAC_VISION_SWIFT, tempPng];
         execFile(
@@ -96,7 +101,19 @@ export async function extractTextFromImageBuffer(pngBuffer: Buffer): Promise<Ocr
           },
         );
       });
-      return { ok: true, text };
+
+      let formatted = raw;
+      if (nativeBin && raw.startsWith('[')) {
+        try {
+          const blocks = JSON.parse(raw) as OcrBlock[];
+          formatted = formatOcrBlocksToMarkdown(blocks);
+        } catch {
+          formatted = formatPlainOcrToMarkdown(raw);
+        }
+      } else {
+        formatted = formatPlainOcrToMarkdown(raw);
+      }
+      return { ok: true, text: formatted };
     }
 
     if (process.platform === 'win32') {
@@ -114,7 +131,7 @@ export async function extractTextFromImageBuffer(pngBuffer: Buffer): Promise<Ocr
           },
         );
       });
-      return { ok: true, text };
+      return { ok: true, text: formatPlainOcrToMarkdown(text) };
     }
 
     return { ok: false, error: 'OCR is currently supported on macOS and Windows.' };
