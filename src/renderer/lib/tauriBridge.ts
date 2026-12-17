@@ -95,6 +95,7 @@ export function installTauriBridge(): void {
 
     captureScreen: () =>
       invoke<{ ok: boolean; error?: string; canceled?: boolean }>('capture_screen'),
+    openScreenRecordingSettings: () => invoke<void>('open_screen_recording_settings'),
     completeRegionCapture: async () => {},
 
     copyImageDataUrl: (dataUrl) => invoke<{ ok: boolean }>('copy_image_data_url', { dataUrl }),
@@ -144,6 +145,7 @@ export function installTauriBridge(): void {
         window.removeEventListener('focus', onFocus);
       };
     },
+    onCaptureError: (cb) => subscribeEvent<string>('pinsnap:capture-error', cb),
     onCaptureOverlayData: (cb) =>
       subscribeEvent<CaptureSourcePayload>('pinsnap:capture-overlay-data', cb),
     onToastPayload: (cb) => subscribeEvent<ToastPayload>('pinsnap:toast-payload', cb),

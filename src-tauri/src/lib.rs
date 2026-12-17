@@ -351,10 +351,26 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
 fn trigger_capture(app: AppHandle) {
     std::thread::spawn(move || {
         #[cfg(target_os = "macos")]
         {
+            // Without this check macOS still shows the crosshair, then discards the capture.
+            if unsafe { !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() } {
+                eprintln!("[PinSnap] Screen Recording permission is not granted");
+                show_main_window(&app);
+                std::thread::sleep(Duration::from_millis(80));
+                let _ = app.emit("pinsnap:capture-error", "screen-recording-permission");
+                return;
+            }
+
             let main_win = app.get_webview_window("main");
             let was_visible = main_win
                 .as_ref()
@@ -631,6 +647,14 @@ fn select_folder(app: AppHandle, default_path: Option<String>) -> Option<String>
 fn capture_screen(app: AppHandle) -> serde_json::Value {
     trigger_capture(app);
     serde_json::json!({ "ok": true })
+}
+
+#[tauri::command]
+fn open_screen_recording_settings() {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        .spawn();
 }
 
 #[tauri::command]
@@ -1169,6 +1193,7 @@ pub fn run() {
             settings_update,
             select_folder,
             capture_screen,
+            open_screen_recording_settings,
             take_pending_capture,
             copy_text,
             copy_image_data_url,

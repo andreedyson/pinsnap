@@ -188,6 +188,7 @@ export interface PinSnapAPI {
   extractTextOcr: (dataUrl: string) => Promise<OcrResult>;
 
   captureScreen: () => Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
+  openScreenRecordingSettings: () => Promise<void>;
   completeRegionCapture: (rect: { x: number; y: number; width: number; height: number } | null) => Promise<void>;
 
   copyImageDataUrl: (dataUrl: string) => Promise<{ ok: boolean }>;
@@ -211,6 +212,7 @@ export interface PinSnapAPI {
 
   // Events from main
   onImageLoaded: (cb: (doc: ImageDocument) => void) => () => void;
+  onCaptureError: (cb: (error: string) => void) => () => void;
   onCaptureOverlayData: (cb: (payload: CaptureSourcePayload) => void) => () => void;
   onToastPayload: (cb: (payload: ToastPayload) => void) => () => void;
   onOpenSettings: (cb: () => void) => () => void;

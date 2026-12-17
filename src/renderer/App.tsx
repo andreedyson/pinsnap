@@ -77,6 +77,8 @@ export function App() {
     null,
   );
 
+  const [needsScreenPermission, setNeedsScreenPermission] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const compareFileInputRef = useRef<HTMLInputElement>(null);
   const dragBeforeRef = useRef<CanvasSnapshot | null>(null);
@@ -150,16 +152,25 @@ export function App() {
   // Listen to Electron main events
   useEffect(() => {
     const offImg = window.pinsnap?.onImageLoaded((loadedDoc) => {
+      setNeedsScreenPermission(false);
       loadNewDocument(loadedDoc);
+    });
+    const offError = window.pinsnap?.onCaptureError((error) => {
+      if (error === 'screen-recording-permission') {
+        setNeedsScreenPermission(true);
+      } else {
+        flashStatus(`Capture failed: ${error}`, 'err');
+      }
     });
     const offSettings = window.pinsnap?.onOpenSettings(() => {
       setSettingsOpen(true);
     });
     return () => {
       offImg?.();
+      offError?.();
       offSettings?.();
     };
-  }, [loadNewDocument]);
+  }, [loadNewDocument, flashStatus]);
 
   // History helpers (tracks both image crops and annotations so Cmd+Z reverts crops cleanly!)
   const commitAnnotations = useCallback((updater: (prev: Annotation[]) => Annotation[]) => {
@@ -791,6 +802,34 @@ export function App() {
           }`}
         >
           {statusBanner.text}
+        </div>
+      )}
+
+      {needsScreenPermission && (
+        <div
+          role="alert"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 w-max max-w-[calc(100vw-2rem)] pl-4 pr-2.5 py-2.5 rounded-xl text-[12px] shadow-lg border bg-[#14171F] text-white border-white/15"
+        >
+          <div>
+            <p className="font-semibold">macOS is blocking screen capture</p>
+            <p className="text-white/70">
+              Turn on PinSnap under Screen Recording, then choose Quit &amp; Reopen.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void window.pinsnap?.openScreenRecordingSettings()}
+            className="shrink-0 px-3 py-1.5 rounded-lg font-medium bg-rose-600 hover:bg-rose-500"
+          >
+            Open System Settings
+          </button>
+          <button
+            type="button"
+            onClick={() => setNeedsScreenPermission(false)}
+            className="shrink-0 px-2 py-1.5 rounded-lg text-white/70 hover:text-white"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
