@@ -39,8 +39,8 @@ export async function renderAnnotatedPng(
   const naturalW = img.naturalWidth || doc.width;
   const naturalH = img.naturalHeight || doc.height;
 
-  // Render at 2x HiDPI, capped at 3840px on the longest edge to keep exports fast & crisp
-  const maxDimension = 3840;
+  // Render at crisp HiDPI up to 2400px on the longest edge — razor-sharp for vision models while keeping PNGs lightweight
+  const maxDimension = 2400;
   const targetScale = Math.min(2, maxDimension / Math.max(naturalW, naturalH, 1));
   const scale = Math.max(1, targetScale);
   const width = Math.round(naturalW * scale);

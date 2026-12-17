@@ -9,9 +9,11 @@ import {
   Tray,
 } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { IMAGE_PATH_PLACEHOLDER } from '../shared/prompt';
-import type { AppSettings } from '../shared/types';
+import { selectExportsToPrune } from '../shared/retention';
+import type { AppSettings, StorageStats } from '../shared/types';
 import {
   completeRegionCapture,
   readImageDocumentFromPath,
@@ -47,6 +49,63 @@ function formatTimestamp(date = new Date()): string {
 function dataUrlToBuffer(dataUrl: string): Buffer {
   const base64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');
   return Buffer.from(base64, 'base64');
+}
+
+function getManagedExports(saveFolder: string) {
+  if (!saveFolder || !fs.existsSync(saveFolder)) return [];
+  try {
+    const names = fs.readdirSync(saveFolder);
+    const results: { name: string; fullPath: string; mtimeMs: number; sizeBytes: number }[] = [];
+    for (const name of names) {
+      if (!/^pinsnap-\d{8}-\d{6}(?:-[a-z0-9]+)?\.png$/i.test(name)) continue;
+      const fullPath = path.join(saveFolder, name);
+      try {
+        const stat = fs.statSync(fullPath);
+        if (stat.isFile()) {
+          results.push({ name, fullPath, mtimeMs: stat.mtimeMs, sizeBytes: stat.size });
+        }
+      } catch {
+        // Skip vanished files
+      }
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+function pruneSavedExports(settings: AppSettings): number {
+  const entries = getManagedExports(settings.saveFolder);
+  const toDelete = selectExportsToPrune(entries, settings.maxSavedExports);
+  let removed = 0;
+  for (const name of toDelete) {
+    try {
+      fs.rmSync(path.join(settings.saveFolder, name), { force: true });
+      removed += 1;
+    } catch {
+      // Ignore delete failures
+    }
+  }
+  return removed;
+}
+
+function getStorageStats(saveFolder: string): StorageStats {
+  const entries = getManagedExports(saveFolder);
+  const totalBytes = entries.reduce((sum, e) => sum + e.sizeBytes, 0);
+  return { count: entries.length, totalBytes };
+}
+
+function cleanupStaleTempCaptures(): void {
+  try {
+    const tmpDir = os.tmpdir();
+    for (const name of fs.readdirSync(tmpDir)) {
+      if (name.startsWith('pinsnap-capture-') && name.endsWith('.png')) {
+        fs.rmSync(path.join(tmpDir, name), { force: true });
+      }
+    }
+  } catch {
+    // Ignore tmp cleanup errors
+  }
 }
 
 function registerHotkey(accelerator: string): void {
@@ -184,8 +243,31 @@ function setupIpcHandlers(): void {
     ) {
       startScreenshotWatcher(next);
     }
+    if (patch.maxSavedExports !== undefined || patch.saveFolder !== undefined) {
+      pruneSavedExports(next);
+    }
     rebuildTrayMenu();
     return next;
+  });
+
+  ipcMain.handle('storage:stats', () => {
+    const settings = loadSettings();
+    return getStorageStats(settings.saveFolder);
+  });
+
+  ipcMain.handle('storage:clear-exports', () => {
+    const settings = loadSettings();
+    const entries = getManagedExports(settings.saveFolder);
+    let removed = 0;
+    for (const entry of entries) {
+      try {
+        fs.rmSync(entry.fullPath, { force: true });
+        removed += 1;
+      } catch {
+        // Ignore individual delete errors
+      }
+    }
+    return { removed, stats: getStorageStats(settings.saveFolder) };
   });
 
   ipcMain.handle('dialog:select-folder', async (_event, defaultPath?: string) => {
@@ -230,6 +312,7 @@ function setupIpcHandlers(): void {
         const fileName = `pinsnap-${formatTimestamp()}.png`;
         const filePath = path.join(settings.saveFolder, fileName);
         fs.writeFileSync(filePath, dataUrlToBuffer(payload.dataUrl));
+        pruneSavedExports(settings);
 
         const finalPrompt = payload.promptTemplate.includes(IMAGE_PATH_PLACEHOLDER)
           ? payload.promptTemplate.replaceAll(IMAGE_PATH_PLACEHOLDER, filePath)
@@ -327,6 +410,8 @@ if (!gotLock) {
     createTray();
 
     const settings = loadSettings();
+    cleanupStaleTempCaptures();
+    pruneSavedExports(settings);
     registerHotkey(settings.hotkey);
     startScreenshotWatcher(settings);
 

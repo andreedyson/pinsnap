@@ -13,6 +13,8 @@ const api: PinSnapAPI = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   updateSettings: (patch: Partial<AppSettings>) => ipcRenderer.invoke('settings:update', patch),
   selectFolder: (defaultPath?: string) => ipcRenderer.invoke('dialog:select-folder', defaultPath),
+  getStorageStats: () => ipcRenderer.invoke('storage:stats'),
+  clearSavedExports: () => ipcRenderer.invoke('storage:clear-exports'),
 
   captureScreen: () => ipcRenderer.invoke('capture:start'),
   completeRegionCapture: (rect) => ipcRenderer.invoke('capture:complete', rect),

@@ -51,6 +51,7 @@ export function getDefaultSettings(): AppSettings {
     defaultPromptFormat: 'agent',
     theme: 'system',
     saveFolder: path.join(os.homedir(), 'Pictures', 'PinSnap'),
+    maxSavedExports: 30,
   };
 }
 

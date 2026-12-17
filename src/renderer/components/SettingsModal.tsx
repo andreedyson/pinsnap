@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { FolderOpen, X } from 'lucide-react';
-import type { AppSettings, PromptFormat } from '@shared/types';
+import { useEffect, useState } from 'react';
+import { FolderOpen, Trash2, X } from 'lucide-react';
+import { formatBytes } from '@shared/retention';
+import type { AppSettings, PromptFormat, StorageStats } from '@shared/types';
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -23,7 +24,24 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
   const [defaultPromptFormat, setDefaultPromptFormat] = useState<PromptFormat>(
     settings.defaultPromptFormat,
   );
+  const [maxSavedExports, setMaxSavedExports] = useState<number>(settings.maxSavedExports ?? 30);
+  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
+  const [clearingStorage, setClearingStorage] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    void window.pinsnap?.getStorageStats().then(setStorageStats);
+  }, []);
+
+  const handleClearStorage = async () => {
+    setClearingStorage(true);
+    try {
+      const res = await window.pinsnap?.clearSavedExports();
+      if (res) setStorageStats(res.stats);
+    } finally {
+      setClearingStorage(false);
+    }
+  };
 
   const handleBrowse = async (target: 'watch' | 'save') => {
     const current = target === 'watch' ? screenshotFolder : saveFolder;
@@ -42,6 +60,7 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
         screenshotFolder,
         saveFolder,
         defaultPromptFormat,
+        maxSavedExports,
       });
       onClose();
     } finally {
@@ -209,6 +228,69 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
               >
                 <FolderOpen className="w-3.5 h-3.5" />
                 <span>Browse</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Auto-cleanup retention */}
+          <div
+            className="space-y-2 pt-2 border-t"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center justify-between">
+              <label className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Auto-Cleanup Saved Exports
+              </label>
+              {storageStats && (
+                <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  {storageStats.count} {storageStats.count === 1 ? 'file' : 'files'} ·{' '}
+                  {formatBytes(storageStats.totalBytes)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="grid grid-cols-4 gap-1.5 flex-1">
+                {[
+                  { value: 15, label: 'Last 15' },
+                  { value: 30, label: 'Last 30' },
+                  { value: 50, label: 'Last 50' },
+                  { value: 0, label: 'All' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setMaxSavedExports(opt.value)}
+                    className="h-7 rounded-md border text-[11.5px] font-medium cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        maxSavedExports === opt.value
+                          ? 'var(--surface-active)'
+                          : 'var(--surface-canvas)',
+                      borderColor:
+                        maxSavedExports === opt.value ? '#F43F5E' : 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={clearingStorage || !storageStats || storageStats.count === 0}
+                onClick={() => void handleClearStorage()}
+                title="Delete all auto-saved pinsnap-*.png files now"
+                className="h-7 px-2.5 rounded-md border text-[11.5px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-default hover:text-rose-500"
+                style={{
+                  backgroundColor: 'var(--surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Clear</span>
               </button>
             </div>
           </div>

@@ -79,6 +79,13 @@ export interface AppSettings {
   defaultPromptFormat: PromptFormat;
   theme: 'system' | 'light' | 'dark';
   saveFolder: string;
+  /** Maximum number of auto-saved pinsnap-*.png files to keep (0 = unlimited) */
+  maxSavedExports: number;
+}
+
+export interface StorageStats {
+  count: number;
+  totalBytes: number;
 }
 
 export interface ToastPayload {
@@ -106,6 +113,8 @@ export interface PinSnapAPI {
   getSettings: () => Promise<AppSettings>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
   selectFolder: (defaultPath?: string) => Promise<string | null>;
+  getStorageStats: () => Promise<StorageStats>;
+  clearSavedExports: () => Promise<{ removed: number; stats: StorageStats }>;
 
   captureScreen: () => Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
   completeRegionCapture: (rect: { x: number; y: number; width: number; height: number } | null) => Promise<void>;
