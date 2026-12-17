@@ -29,24 +29,34 @@ import { renderAnnotatedPng } from './lib/exportCanvas';
 import { composeSideBySide, cropImageDocument } from './lib/imageTransforms';
 import { createSampleUiScreenshot } from './lib/sampleScreenshot';
 
-interface HistoryState {
-  past: Annotation[][];
-  present: Annotation[];
-  future: Annotation[][];
+interface CanvasSnapshot {
+  doc: ImageDocument | null;
+  annotations: Annotation[];
 }
 
-const INITIAL_HISTORY: HistoryState = { past: [], present: [], future: [] };
+interface HistoryState {
+  past: CanvasSnapshot[];
+  present: CanvasSnapshot;
+  future: CanvasSnapshot[];
+}
+
+const INITIAL_HISTORY: HistoryState = {
+  past: [],
+  present: { doc: null, annotations: [] },
+  future: [],
+};
 
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [isDark, setIsDark] = useState<boolean>(() =>
     window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
-  const [doc, setDoc] = useState<ImageDocument | null>(null);
   const [preCompareDoc, setPreCompareDoc] = useState<ImageDocument | null>(null);
   const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>([]);
   const [isRunningOcr, setIsRunningOcr] = useState(false);
   const [history, setHistory] = useState<HistoryState>(INITIAL_HISTORY);
+  const doc = history.present.doc;
+  const annotations = history.present.annotations;
   const [activeTool, setActiveTool] = useState<ToolType>('pin');
   const [activeColor, setActiveColor] = useState<AccentColor>('#F43F5E');
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
@@ -64,7 +74,7 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const compareFileInputRef = useRef<HTMLInputElement>(null);
-  const dragBeforeRef = useRef<Annotation[] | null>(null);
+  const dragBeforeRef = useRef<CanvasSnapshot | null>(null);
 
   const refreshRecentCaptures = useCallback(() => {
     void window.pinsnap?.getRecentCaptures(5).then((items) => {
@@ -120,9 +130,12 @@ export function App() {
   }, [isDark]);
 
   const loadNewDocument = useCallback((nextDoc: ImageDocument) => {
-    setDoc(nextDoc);
     setPreCompareDoc(null);
-    setHistory(INITIAL_HISTORY);
+    setHistory({
+      past: [],
+      present: { doc: nextDoc, annotations: [] },
+      future: [],
+    });
     setSelectedId(null);
     setHoveredId(null);
     setZoom('fit');
@@ -143,16 +156,24 @@ export function App() {
     };
   }, [loadNewDocument]);
 
-  // History helpers
+  // History helpers (tracks both image crops and annotations so Cmd+Z reverts crops cleanly!)
   const commitAnnotations = useCallback((updater: (prev: Annotation[]) => Annotation[]) => {
     setHistory((h) => {
-      const next = updater(h.present);
+      const nextAnns = updater(h.present.annotations);
       return {
-        past: [...h.past.slice(-49), h.present],
-        present: next,
+        past: [...h.past.slice(-29), h.present],
+        present: { doc: h.present.doc, annotations: nextAnns },
         future: [],
       };
     });
+  }, []);
+
+  const commitSnapshot = useCallback((next: CanvasSnapshot) => {
+    setHistory((h) => ({
+      past: [...h.past.slice(-29), h.present],
+      present: next,
+      future: [],
+    }));
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -228,7 +249,7 @@ export function App() {
     if (!doc || isExporting) return;
     setIsExporting(true);
     try {
-      const pngDataUrl = await renderAnnotatedPng(doc, history.present);
+      const pngDataUrl = await renderAnnotatedPng(doc, annotations);
       await window.pinsnap?.copyImageDataUrl(pngDataUrl);
       flashStatus('Copied 2× annotated PNG to clipboard');
     } catch {
@@ -236,15 +257,15 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [doc, history.present, isExporting, flashStatus]);
+  }, [doc, annotations, isExporting, flashStatus]);
 
   const handleCopyPromptAndSave = useCallback(async () => {
     if (!doc || isExporting) return;
     setIsExporting(true);
     try {
-      const pngDataUrl = await renderAnnotatedPng(doc, history.present);
+      const pngDataUrl = await renderAnnotatedPng(doc, annotations);
       const promptTemplate = buildStructuredPrompt({
-        annotations: history.present,
+        annotations,
         format: promptFormat,
         instruction,
         imagePath: IMAGE_PATH_PLACEHOLDER,
@@ -264,13 +285,13 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [doc, history.present, promptFormat, instruction, isExporting, flashStatus]);
+  }, [doc, annotations, promptFormat, instruction, isExporting, flashStatus]);
 
   const handleSaveDialog = useCallback(async () => {
     if (!doc || isExporting) return;
     setIsExporting(true);
     try {
-      const pngDataUrl = await renderAnnotatedPng(doc, history.present);
+      const pngDataUrl = await renderAnnotatedPng(doc, annotations);
       const res = await window.pinsnap?.savePngDialog(pngDataUrl);
       if (res?.ok) {
         flashStatus('Saved annotated PNG');
@@ -280,7 +301,7 @@ export function App() {
     } finally {
       setIsExporting(false);
     }
-  }, [doc, history.present, isExporting, flashStatus]);
+  }, [doc, annotations, isExporting, flashStatus]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -382,15 +403,21 @@ export function App() {
       }
       setHistory((h) => ({
         ...h,
-        present: movePin(h.present, id, x, y),
+        present: {
+          doc: h.present.doc,
+          annotations: movePin(h.present.annotations, id, x, y),
+        },
       }));
     } else {
       const before = dragBeforeRef.current;
       dragBeforeRef.current = null;
       if (before) {
         setHistory((h) => ({
-          past: [...h.past.slice(-49), before],
-          present: movePin(h.present, id, x, y),
+          past: [...h.past.slice(-29), before],
+          present: {
+            doc: h.present.doc,
+            annotations: movePin(h.present.annotations, id, x, y),
+          },
           future: [],
         }));
       }
@@ -424,11 +451,13 @@ export function App() {
     if (!doc) return;
     try {
       const croppedDoc = await cropImageDocument(doc, rect);
-      setDoc(croppedDoc);
-      commitAnnotations((prev) => remapAnnotationsForCrop(prev, rect));
+      commitSnapshot({
+        doc: croppedDoc,
+        annotations: remapAnnotationsForCrop(annotations, rect),
+      });
       setActiveTool('pin');
       setZoom('fit');
-      flashStatus(`Cropped to ${croppedDoc.width} × ${croppedDoc.height} px`);
+      flashStatus(`Cropped to ${croppedDoc.width} × ${croppedDoc.height} px (⌘Z to undo)`);
     } catch {
       flashStatus('Failed to crop image', 'err');
     }
@@ -450,8 +479,7 @@ export function App() {
         const current = preCompareDoc ?? doc;
         setPreCompareDoc(current);
         const combined = await composeSideBySide(refDoc, current);
-        setDoc(combined);
-        setHistory(INITIAL_HISTORY);
+        commitSnapshot({ doc: combined, annotations: [] });
         setZoom('fit');
         flashStatus('Side-by-side compare ready — drop pins on either side');
       };
@@ -462,9 +490,9 @@ export function App() {
 
   const handleToggleCompare = () => {
     if (preCompareDoc) {
-      setDoc(preCompareDoc);
+      const restored = preCompareDoc;
       setPreCompareDoc(null);
-      setHistory(INITIAL_HISTORY);
+      commitSnapshot({ doc: restored, annotations: [] });
       setZoom('fit');
       flashStatus('Exited side-by-side compare');
     } else {
@@ -503,7 +531,10 @@ export function App() {
   const handleUpdateNote = (id: string, note: string) => {
     setHistory((h) => ({
       ...h,
-      present: updateAnnotationNote(h.present, id, note),
+      present: {
+        doc: h.present.doc,
+        annotations: updateAnnotationNote(h.present.annotations, id, note),
+      },
     }));
   };
 
@@ -582,11 +613,10 @@ export function App() {
       <Toolbar
         hasImage={Boolean(doc)}
         sourceLabel={doc?.sourceLabel}
-        hasAnnotations={history.present.length > 0}
+        hasAnnotations={annotations.length > 0}
         isComparing={Boolean(preCompareDoc)}
         isRunningOcr={isRunningOcr}
         onGoHome={() => {
-          setDoc(null);
           setPreCompareDoc(null);
           setHistory(INITIAL_HISTORY);
           setInstruction('');
@@ -615,7 +645,7 @@ export function App() {
           <>
             <AnnotationCanvas
               doc={doc}
-              annotations={history.present}
+              annotations={annotations}
               activeTool={activeTool}
               onSelectTool={setActiveTool}
               activeColor={activeColor}
@@ -640,7 +670,7 @@ export function App() {
             />
 
             <PromptSidebar
-              annotations={history.present}
+              annotations={annotations}
               instruction={instruction}
               onInstructionChange={setInstruction}
               format={promptFormat}

@@ -117,8 +117,8 @@ export function AnnotationCanvas({
   const availH = Math.max(200, containerSize.height - vertPadding);
   const fitScale = Math.min(availW / doc.width, availH / doc.height, 1);
   const effectiveScale = zoom === 'fit' ? fitScale : zoom;
-  const displayW = Math.max(120, Math.round(doc.width * effectiveScale));
-  const displayH = Math.max(120, Math.round(doc.height * effectiveScale));
+  const displayW = Math.max(1, Math.round(doc.width * effectiveScale));
+  const displayH = Math.max(1, Math.round(doc.height * effectiveScale));
 
   const getNormalizedPoint = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
