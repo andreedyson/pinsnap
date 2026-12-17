@@ -1,4 +1,4 @@
-export type ToolType = 'pin' | 'box' | 'arrow' | 'blur' | 'spotlight';
+export type ToolType = 'pin' | 'box' | 'arrow' | 'blur' | 'spotlight' | 'crop';
 
 export type AccentColor = '#F43F5E' | '#6366F1' | '#F59E0B' | '#10B981';
 
@@ -99,6 +99,42 @@ export interface StorageStats {
   totalBytes: number;
 }
 
+export interface RecentCapture {
+  filePath: string;
+  fileName: string;
+  previewDataUrl: string;
+  mtimeMs: number;
+}
+
+export interface OcrResult {
+  ok: boolean;
+  text?: string;
+  error?: string;
+}
+
+export const PROMPT_PRESETS: { id: string; label: string; instruction: string }[] = [
+  {
+    id: 'layout',
+    label: 'Fix Layout',
+    instruction: 'Polish spacing, alignment, and visual hierarchy on this screen.',
+  },
+  {
+    id: 'match',
+    label: 'Match Design',
+    instruction: 'Match the visual styling, typography, and layout of the reference.',
+  },
+  {
+    id: 'debug',
+    label: 'Debug Error',
+    instruction: 'Diagnose and fix the bug or visual glitch highlighted in this screenshot.',
+  },
+  {
+    id: 'copy',
+    label: 'Copy & UX',
+    instruction: 'Improve clarity, copy, and usability for the pinned elements.',
+  },
+];
+
 export interface ToastPayload {
   filePath: string;
   fileName: string;
@@ -126,6 +162,8 @@ export interface PinSnapAPI {
   selectFolder: (defaultPath?: string) => Promise<string | null>;
   getStorageStats: () => Promise<StorageStats>;
   clearSavedExports: () => Promise<{ removed: number; stats: StorageStats }>;
+  getRecentCaptures: (limit?: number) => Promise<RecentCapture[]>;
+  extractTextOcr: (dataUrl: string) => Promise<OcrResult>;
 
   captureScreen: () => Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
   completeRegionCapture: (rect: { x: number; y: number; width: number; height: number } | null) => Promise<void>;

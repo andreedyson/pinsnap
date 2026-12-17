@@ -15,6 +15,8 @@ const api: PinSnapAPI = {
   selectFolder: (defaultPath?: string) => ipcRenderer.invoke('dialog:select-folder', defaultPath),
   getStorageStats: () => ipcRenderer.invoke('storage:stats'),
   clearSavedExports: () => ipcRenderer.invoke('storage:clear-exports'),
+  getRecentCaptures: (limit?: number) => ipcRenderer.invoke('captures:recent', limit),
+  extractTextOcr: (dataUrl: string) => ipcRenderer.invoke('ocr:extract', dataUrl),
 
   captureScreen: () => ipcRenderer.invoke('capture:start'),
   completeRegionCapture: (rect) => ipcRenderer.invoke('capture:complete', rect),

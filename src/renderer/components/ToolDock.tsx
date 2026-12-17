@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  Crop,
   Droplets,
   Focus,
   MapPin,
@@ -62,6 +63,13 @@ const TOOLS: {
     hint: 'Drag over an area to spotlight it and dim the rest',
     Icon: Focus,
   },
+  {
+    id: 'crop',
+    label: 'Crop',
+    keyHint: '6',
+    hint: 'Drag to select the region to keep, then click Apply Crop',
+    Icon: Crop,
+  },
 ];
 
 export function ToolDock({
@@ -122,7 +130,7 @@ export function ToolDock({
         </div>
 
         {/* Show color swatches only for colored tools */}
-        {activeTool !== 'blur' && activeTool !== 'spotlight' && (
+        {activeTool !== 'blur' && activeTool !== 'spotlight' && activeTool !== 'crop' && (
           <>
             <div className="w-px h-5" style={{ backgroundColor: 'var(--border-subtle)' }} />
             <div className="flex items-center gap-1.5 px-1">

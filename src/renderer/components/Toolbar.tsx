@@ -1,10 +1,13 @@
 import {
   ArrowLeft,
   Camera,
+  Columns2,
+  Loader2,
   Minus,
   Moon,
   Plus,
   RotateCcw,
+  ScanText,
   Settings,
   Square,
   Sun,
@@ -15,8 +18,12 @@ interface ToolbarProps {
   hasImage: boolean;
   sourceLabel?: string;
   hasAnnotations: boolean;
+  isComparing: boolean;
+  isRunningOcr: boolean;
   onGoHome: () => void;
   onClearAnnotations: () => void;
+  onToggleCompare: () => void;
+  onRunOcr: () => void;
   zoom: number | 'fit';
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -31,8 +38,12 @@ export function Toolbar({
   hasImage,
   sourceLabel,
   hasAnnotations,
+  isComparing,
+  isRunningOcr,
   onGoHome,
   onClearAnnotations,
+  onToggleCompare,
+  onRunOcr,
   zoom,
   onZoomIn,
   onZoomOut,
@@ -149,6 +160,45 @@ export function Toolbar({
                 <Plus className="w-3 h-3" />
               </button>
             </div>
+
+            <button
+              type="button"
+              disabled={isRunningOcr}
+              onClick={onRunOcr}
+              title="Extract and copy all text from screenshot (OCR)"
+              className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium border transition-colors cursor-pointer disabled:opacity-50 hover:bg-black/5 dark:hover:bg-white/8"
+              style={{
+                backgroundColor: 'var(--surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {isRunningOcr ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6366F1]" />
+              ) : (
+                <ScanText className="w-3.5 h-3.5 text-[#6366F1]" />
+              )}
+              <span>{isRunningOcr ? 'Reading…' : 'Copy Text'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleCompare}
+              title={
+                isComparing
+                  ? 'Exit side-by-side comparison'
+                  : 'Compare side-by-side with a reference screenshot (e.g. Figma)'
+              }
+              className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium border transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/8"
+              style={{
+                backgroundColor: isComparing ? '#6366F11E' : 'var(--surface-elevated)',
+                borderColor: isComparing ? '#6366F1' : 'var(--border-subtle)',
+                color: isComparing ? '#6366F1' : 'var(--text-primary)',
+              }}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>{isComparing ? 'Exit Compare' : 'Compare'}</span>
+            </button>
 
             <button
               type="button"

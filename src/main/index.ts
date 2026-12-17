@@ -13,12 +13,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { IMAGE_PATH_PLACEHOLDER } from '../shared/prompt';
 import { selectExportsToPrune } from '../shared/retention';
-import type { AppSettings, StorageStats } from '../shared/types';
+import type { AppSettings, RecentCapture, StorageStats } from '../shared/types';
 import {
   completeRegionCapture,
   readImageDocumentFromPath,
   startScreenCapture,
 } from './capture';
+import { extractTextFromImageBuffer } from './ocr';
 import { loadSettings, saveSettings } from './settings';
 import { startScreenshotWatcher, stopScreenshotWatcher } from './watcher';
 import {
@@ -268,6 +269,40 @@ function setupIpcHandlers(): void {
       }
     }
     return { removed, stats: getStorageStats(settings.saveFolder) };
+  });
+
+  ipcMain.handle('captures:recent', (_event, limit = 5): RecentCapture[] => {
+    const settings = loadSettings();
+    const entries = getManagedExports(settings.saveFolder)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      .slice(0, Math.max(1, Math.min(10, limit)));
+
+    const results: RecentCapture[] = [];
+    for (const entry of entries) {
+      try {
+        const img = nativeImage.createFromPath(entry.fullPath);
+        if (img.isEmpty()) continue;
+        const previewDataUrl = img.resize({ width: 220, quality: 'good' }).toDataURL();
+        results.push({
+          filePath: entry.fullPath,
+          fileName: entry.name,
+          previewDataUrl,
+          mtimeMs: entry.mtimeMs,
+        });
+      } catch {
+        // Skip unreadable files
+      }
+    }
+    return results;
+  });
+
+  ipcMain.handle('ocr:extract', async (_event, dataUrl: string) => {
+    const buf = dataUrlToBuffer(dataUrl);
+    const res = await extractTextFromImageBuffer(buf);
+    if (res.ok && res.text) {
+      clipboard.writeText(res.text);
+    }
+    return res;
   });
 
   ipcMain.handle('dialog:select-folder', async (_event, defaultPath?: string) => {

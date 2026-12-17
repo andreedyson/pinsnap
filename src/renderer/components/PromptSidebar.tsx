@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { getNumberedItems } from '@shared/pins';
 import { buildStructuredPrompt, getRegionLabel } from '@shared/prompt';
-import type { Annotation, PromptFormat } from '@shared/types';
+import { PROMPT_PRESETS, type Annotation, type PromptFormat } from '@shared/types';
 
 interface PromptSidebarProps {
   annotations: Annotation[];
@@ -130,6 +130,28 @@ export function PromptSidebar({
             color: 'var(--text-primary)',
           }}
         />
+
+        {/* Quick 1-click Prompt Presets */}
+        <div className="flex flex-wrap gap-1.5">
+          {PROMPT_PRESETS.map((preset) => {
+            const active = instruction.trim() === preset.instruction;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onInstructionChange(active ? '' : preset.instruction)}
+                className="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: active ? '#F43F5E1A' : 'var(--surface-canvas)',
+                  borderColor: active ? '#F43F5E' : 'var(--border-subtle)',
+                  color: active ? '#F43F5E' : 'var(--text-secondary)',
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Numbered Pin Notes List */}

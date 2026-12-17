@@ -1,19 +1,24 @@
-import { Camera, ClipboardPaste, Sparkles, Upload } from 'lucide-react';
+import { Camera, ClipboardPaste, Clock, Sparkles, Upload } from 'lucide-react';
+import type { RecentCapture } from '@shared/types';
 
 interface EmptyStateProps {
   hotkeyLabel: string;
+  recentCaptures: RecentCapture[];
   onCapture: () => void;
   onPaste: () => void;
   onOpenFilePicker: () => void;
   onLoadSample: () => void;
+  onOpenRecent: (filePath: string) => void;
 }
 
 export function EmptyState({
   hotkeyLabel,
+  recentCaptures,
   onCapture,
   onPaste,
   onOpenFilePicker,
   onLoadSample,
+  onOpenRecent,
 }: EmptyStateProps) {
   const isMac = window.pinsnap?.platform === 'darwin';
 
@@ -148,6 +153,40 @@ export function EmptyState({
             <span>3. Copy AI prompt</span>
           </div>
         </div>
+
+        {/* Calm Recent Captures Strip (only shown when saved exports exist) */}
+        {recentCaptures.length > 0 && (
+          <div className="pt-2 space-y-2.5 text-left">
+            <div
+              className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <Clock className="w-3 h-3" />
+              <span>Recent Captures</span>
+            </div>
+            <div className="flex items-center justify-center gap-2.5">
+              {recentCaptures.map((item) => (
+                <button
+                  key={item.filePath}
+                  type="button"
+                  onClick={() => onOpenRecent(item.filePath)}
+                  title={`Open ${item.fileName}`}
+                  className="group relative w-[96px] h-[64px] rounded-lg overflow-hidden border transition-all cursor-pointer hover:border-[#F43F5E] hover:-translate-y-0.5 shadow-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-panel)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <img
+                    src={item.previewDataUrl}
+                    alt={item.fileName}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

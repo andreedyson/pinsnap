@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { remapAnnotationsForCrop, type CropRect } from '@shared/crop';
 import {
   addArrow,
   addBlur,
@@ -16,6 +17,7 @@ import type {
   AppSettings,
   ImageDocument,
   PromptFormat,
+  RecentCapture,
   ToolType,
 } from '@shared/types';
 import { AnnotationCanvas } from './components/AnnotationCanvas';
@@ -24,6 +26,7 @@ import { PromptSidebar } from './components/PromptSidebar';
 import { SettingsModal } from './components/SettingsModal';
 import { Toolbar } from './components/Toolbar';
 import { renderAnnotatedPng } from './lib/exportCanvas';
+import { composeSideBySide, cropImageDocument } from './lib/imageTransforms';
 import { createSampleUiScreenshot } from './lib/sampleScreenshot';
 
 interface HistoryState {
@@ -40,6 +43,9 @@ export function App() {
     window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
   const [doc, setDoc] = useState<ImageDocument | null>(null);
+  const [preCompareDoc, setPreCompareDoc] = useState<ImageDocument | null>(null);
+  const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>([]);
+  const [isRunningOcr, setIsRunningOcr] = useState(false);
   const [history, setHistory] = useState<HistoryState>(INITIAL_HISTORY);
   const [activeTool, setActiveTool] = useState<ToolType>('pin');
   const [activeColor, setActiveColor] = useState<AccentColor>('#F43F5E');
@@ -57,7 +63,20 @@ export function App() {
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const compareFileInputRef = useRef<HTMLInputElement>(null);
   const dragBeforeRef = useRef<Annotation[] | null>(null);
+
+  const refreshRecentCaptures = useCallback(() => {
+    void window.pinsnap?.getRecentCaptures(5).then((items) => {
+      if (items) setRecentCaptures(items);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!doc) {
+      refreshRecentCaptures();
+    }
+  }, [doc, refreshRecentCaptures]);
 
   const flashStatus = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
     setStatusBanner({ text, tone });
@@ -102,6 +121,7 @@ export function App() {
 
   const loadNewDocument = useCallback((nextDoc: ImageDocument) => {
     setDoc(nextDoc);
+    setPreCompareDoc(null);
     setHistory(INITIAL_HISTORY);
     setSelectedId(null);
     setHoveredId(null);
@@ -311,6 +331,7 @@ export function App() {
       else if (e.key === '3') setActiveTool('arrow');
       else if (e.key === '4') setActiveTool('blur');
       else if (e.key === '5') setActiveTool('spotlight');
+      else if (e.key === '6') setActiveTool('crop');
       else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedId) {
         e.preventDefault();
         commitAnnotations((prev) => deleteAnnotation(prev, selectedId));
@@ -399,6 +420,86 @@ export function App() {
     commitAnnotations((prev) => addSpotlight(prev, rect).annotations);
   };
 
+  const handleApplyCrop = async (rect: CropRect) => {
+    if (!doc) return;
+    try {
+      const croppedDoc = await cropImageDocument(doc, rect);
+      setDoc(croppedDoc);
+      commitAnnotations((prev) => remapAnnotationsForCrop(prev, rect));
+      setActiveTool('pin');
+      setZoom('fit');
+      flashStatus(`Cropped to ${croppedDoc.width} × ${croppedDoc.height} px`);
+    } catch {
+      flashStatus('Failed to crop image', 'err');
+    }
+  };
+
+  const handleCompareReferenceFile = (file: File) => {
+    if (!doc || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = async () => {
+        const refDoc: ImageDocument = {
+          dataUrl,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          sourceLabel: file.name,
+        };
+        const current = preCompareDoc ?? doc;
+        setPreCompareDoc(current);
+        const combined = await composeSideBySide(refDoc, current);
+        setDoc(combined);
+        setHistory(INITIAL_HISTORY);
+        setZoom('fit');
+        flashStatus('Side-by-side compare ready — drop pins on either side');
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleToggleCompare = () => {
+    if (preCompareDoc) {
+      setDoc(preCompareDoc);
+      setPreCompareDoc(null);
+      setHistory(INITIAL_HISTORY);
+      setZoom('fit');
+      flashStatus('Exited side-by-side compare');
+    } else {
+      compareFileInputRef.current?.click();
+    }
+  };
+
+  const handleRunOcr = async () => {
+    if (!doc || isRunningOcr) return;
+    setIsRunningOcr(true);
+    try {
+      const res = await window.pinsnap?.extractTextOcr(doc.dataUrl);
+      if (res?.ok && res.text) {
+        const lineCount = res.text.split(/\r?\n/).filter(Boolean).length;
+        flashStatus(`Copied ${lineCount} ${lineCount === 1 ? 'line' : 'lines'} of text to clipboard`);
+      } else if (res?.ok) {
+        flashStatus('No readable text detected in this screenshot', 'err');
+      } else {
+        flashStatus(res?.error ?? 'OCR failed', 'err');
+      }
+    } finally {
+      setIsRunningOcr(false);
+    }
+  };
+
+  const handleOpenRecent = async (filePath: string) => {
+    const loaded = await window.pinsnap?.readImageFile(filePath);
+    if (loaded) {
+      loadNewDocument(loaded);
+    } else {
+      flashStatus('Could not open that screenshot', 'err');
+      refreshRecentCaptures();
+    }
+  };
+
   const handleUpdateNote = (id: string, note: string) => {
     setHistory((h) => ({
       ...h,
@@ -466,12 +567,27 @@ export function App() {
         }}
       />
 
+      <input
+        ref={compareFileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleCompareReferenceFile(f);
+          e.target.value = '';
+        }}
+      />
+
       <Toolbar
         hasImage={Boolean(doc)}
         sourceLabel={doc?.sourceLabel}
         hasAnnotations={history.present.length > 0}
+        isComparing={Boolean(preCompareDoc)}
+        isRunningOcr={isRunningOcr}
         onGoHome={() => {
           setDoc(null);
+          setPreCompareDoc(null);
           setHistory(INITIAL_HISTORY);
           setInstruction('');
           setSelectedId(null);
@@ -482,6 +598,8 @@ export function App() {
           setSelectedId(null);
           setHoveredId(null);
         }}
+        onToggleCompare={handleToggleCompare}
+        onRunOcr={() => void handleRunOcr()}
         zoom={zoom}
         onZoomIn={() => setZoom((z) => Math.min(2.5, (z === 'fit' ? 1 : z) + 0.25))}
         onZoomOut={() => setZoom((z) => Math.max(0.25, (z === 'fit' ? 1 : z) - 0.25))}
@@ -517,6 +635,7 @@ export function App() {
               onAddArrow={handleAddArrow}
               onAddBlur={handleAddBlur}
               onAddSpotlight={handleAddSpotlight}
+              onApplyCrop={(rect) => void handleApplyCrop(rect)}
               onDeleteAnnotation={handleDeleteAnnotation}
             />
 
@@ -546,6 +665,7 @@ export function App() {
         ) : (
           <EmptyState
             hotkeyLabel={hotkeyLabel}
+            recentCaptures={recentCaptures}
             onCapture={() => void handleCapture()}
             onPaste={() => void handlePasteButton()}
             onOpenFilePicker={() => fileInputRef.current?.click()}
@@ -553,6 +673,7 @@ export function App() {
               loadNewDocument(createSampleUiScreenshot());
               flashStatus('Sample loaded — click anywhere to drop Pin #1');
             }}
+            onOpenRecent={(fp) => void handleOpenRecent(fp)}
           />
         )}
       </main>

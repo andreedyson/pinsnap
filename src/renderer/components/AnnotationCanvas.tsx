@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Check, X } from 'lucide-react';
+import type { CropRect } from '@shared/crop';
 import { clamp01 } from '@shared/pins';
 import type { AccentColor, Annotation, ImageDocument, ToolType } from '@shared/types';
 import { ToolDock } from './ToolDock';
@@ -25,11 +27,12 @@ interface AnnotationCanvasProps {
   onAddArrow: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   onAddBlur: (rect: { x: number; y: number; width: number; height: number }) => void;
   onAddSpotlight: (rect: { x: number; y: number; width: number; height: number }) => void;
+  onApplyCrop: (rect: CropRect) => void;
   onDeleteAnnotation: (id: string) => void;
 }
 
 interface DraftShape {
-  tool: 'box' | 'arrow' | 'blur' | 'spotlight';
+  tool: 'box' | 'arrow' | 'blur' | 'spotlight' | 'crop';
   x1: number;
   y1: number;
   x2: number;
@@ -58,13 +61,39 @@ export function AnnotationCanvas({
   onAddArrow,
   onAddBlur,
   onAddSpotlight,
+  onApplyCrop,
   onDeleteAnnotation,
 }: AnnotationCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState({ width: 800, height: 600 });
   const [draft, setDraft] = useState<DraftShape | null>(null);
+  const [pendingCrop, setPendingCrop] = useState<CropRect | null>(null);
   const [draggingPinId, setDraggingPinId] = useState<string | null>(null);
+
+  // Clear pending crop if user switches away from crop tool
+  useEffect(() => {
+    if (activeTool !== 'crop') {
+      setPendingCrop(null);
+    }
+  }, [activeTool]);
+
+  // Enter to apply crop, Escape to cancel crop
+  useEffect(() => {
+    if (!pendingCrop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        onApplyCrop(pendingCrop);
+        setPendingCrop(null);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setPendingCrop(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingCrop, onApplyCrop]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -158,6 +187,8 @@ export function AnnotationCanvas({
         onAddBlur({ x, y, width, height });
       } else if (draft.tool === 'spotlight') {
         onAddSpotlight({ x, y, width, height });
+      } else if (draft.tool === 'crop') {
+        setPendingCrop({ x, y, width, height });
       }
     }
     setDraft(null);
@@ -194,6 +225,89 @@ export function AnnotationCanvas({
             draggable={false}
             className="w-full h-full block rounded-lg pointer-events-none select-none"
           />
+
+          {/* Crop Selection Overlay */}
+          {(pendingCrop || draft?.tool === 'crop') && (() => {
+            const c =
+              draft?.tool === 'crop'
+                ? {
+                    x: Math.min(draft.x1, draft.x2),
+                    y: Math.min(draft.y1, draft.y2),
+                    width: Math.abs(draft.x2 - draft.x1),
+                    height: Math.abs(draft.y2 - draft.y1),
+                  }
+                : pendingCrop!;
+            return (
+              <>
+                <svg
+                  className="absolute inset-0 w-full h-full pointer-events-none rounded-lg overflow-hidden"
+                  viewBox={`0 0 ${displayW} ${displayH}`}
+                >
+                  <defs>
+                    <mask id="pinsnap-crop-mask">
+                      <rect x={0} y={0} width={displayW} height={displayH} fill="#FFFFFF" />
+                      <rect
+                        x={c.x * displayW}
+                        y={c.y * displayH}
+                        width={c.width * displayW}
+                        height={c.height * displayH}
+                        fill="#000000"
+                      />
+                    </mask>
+                  </defs>
+                  <rect
+                    x={0}
+                    y={0}
+                    width={displayW}
+                    height={displayH}
+                    fill="rgba(8, 10, 16, 0.65)"
+                    mask="url(#pinsnap-crop-mask)"
+                  />
+                  <rect
+                    x={c.x * displayW}
+                    y={c.y * displayH}
+                    width={c.width * displayW}
+                    height={c.height * displayH}
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                  />
+                </svg>
+
+                {pendingCrop && !draft && (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="absolute z-30 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#14171F]/95 border border-white/15 shadow-xl"
+                    style={{
+                      left: `${Math.min(72, Math.max(4, pendingCrop.x * 100))}%`,
+                      top: `${Math.min(88, (pendingCrop.y + pendingCrop.height) * 100 + 2)}%`,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onApplyCrop(pendingCrop);
+                        setPendingCrop(null);
+                      }}
+                      className="h-6 px-2.5 rounded-md bg-[#F43F5E] hover:bg-[#E11D48] text-white text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>Apply Crop</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingCrop(null)}
+                      className="h-6 px-2 rounded-md bg-white/10 hover:bg-white/18 text-white/85 text-[11.5px] font-medium flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Cancel</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* Spotlight Dimming Scrim (illuminates spotlighted areas, dims everything else) */}
           {(annotations.some((a) => a.kind === 'spotlight') || draft?.tool === 'spotlight') && (
