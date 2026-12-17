@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Droplets,
+  Focus,
   MapPin,
   Redo2,
   Square,
@@ -53,6 +54,13 @@ const TOOLS: {
     keyHint: '4',
     hint: 'Drag over emails, keys, or private text to blur them',
     Icon: Droplets,
+  },
+  {
+    id: 'spotlight',
+    label: 'Spotlight',
+    keyHint: '5',
+    hint: 'Drag over an area to spotlight it and dim the rest',
+    Icon: Focus,
   },
 ];
 
@@ -114,7 +122,7 @@ export function ToolDock({
         </div>
 
         {/* Show color swatches only for colored tools */}
-        {activeTool !== 'blur' && (
+        {activeTool !== 'blur' && activeTool !== 'spotlight' && (
           <>
             <div className="w-px h-5" style={{ backgroundColor: 'var(--border-subtle)' }} />
             <div className="flex items-center gap-1.5 px-1">

@@ -1,4 +1,4 @@
-export type ToolType = 'pin' | 'box' | 'arrow' | 'blur';
+export type ToolType = 'pin' | 'box' | 'arrow' | 'blur' | 'spotlight';
 
 export type AccentColor = '#F43F5E' | '#6366F1' | '#F59E0B' | '#10B981';
 
@@ -58,11 +58,22 @@ export interface BlurAnnotation {
   intensity: number;
 }
 
+export interface SpotlightAnnotation {
+  id: string;
+  kind: 'spotlight';
+  /** Normalized 0..1 illuminated rectangle */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export type Annotation =
   | PinAnnotation
   | BoxAnnotation
   | ArrowAnnotation
-  | BlurAnnotation;
+  | BlurAnnotation
+  | SpotlightAnnotation;
 
 export interface ImageDocument {
   dataUrl: string;

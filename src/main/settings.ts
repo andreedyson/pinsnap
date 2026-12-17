@@ -45,7 +45,7 @@ export function detectDefaultScreenshotFolder(): string {
 
 export function getDefaultSettings(): AppSettings {
   return {
-    hotkey: 'CommandOrControl+Shift+2',
+    hotkey: 'CommandOrControl+Shift+6',
     watchScreenshots: true,
     screenshotFolder: detectDefaultScreenshotFolder(),
     defaultPromptFormat: 'agent',

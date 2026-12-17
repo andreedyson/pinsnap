@@ -5,6 +5,7 @@ import type {
   BlurAnnotation,
   BoxAnnotation,
   PinAnnotation,
+  SpotlightAnnotation,
 } from './types';
 
 let idCounter = 0;
@@ -129,6 +130,21 @@ export function addBlur(
     intensity: params.intensity ?? 14,
   };
   return { annotations: [...annotations, blur], blur };
+}
+
+export function addSpotlight(
+  annotations: Annotation[],
+  params: { x: number; y: number; width: number; height: number; id?: string },
+): { annotations: Annotation[]; spotlight: SpotlightAnnotation } {
+  const spotlight: SpotlightAnnotation = {
+    id: params.id ?? createAnnotationId('spot'),
+    kind: 'spotlight',
+    x: clamp01(params.x),
+    y: clamp01(params.y),
+    width: clamp01(params.width),
+    height: clamp01(params.height),
+  };
+  return { annotations: [...annotations, spotlight], spotlight };
 }
 
 export function deleteAnnotation(annotations: Annotation[], id: string): Annotation[] {

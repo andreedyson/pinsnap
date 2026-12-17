@@ -24,11 +24,12 @@ interface AnnotationCanvasProps {
   onAddBox: (rect: { x: number; y: number; width: number; height: number }) => void;
   onAddArrow: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   onAddBlur: (rect: { x: number; y: number; width: number; height: number }) => void;
+  onAddSpotlight: (rect: { x: number; y: number; width: number; height: number }) => void;
   onDeleteAnnotation: (id: string) => void;
 }
 
 interface DraftShape {
-  tool: 'box' | 'arrow' | 'blur';
+  tool: 'box' | 'arrow' | 'blur' | 'spotlight';
   x1: number;
   y1: number;
   x2: number;
@@ -56,6 +57,7 @@ export function AnnotationCanvas({
   onAddBox,
   onAddArrow,
   onAddBlur,
+  onAddSpotlight,
   onDeleteAnnotation,
 }: AnnotationCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -154,6 +156,8 @@ export function AnnotationCanvas({
         onAddBox({ x, y, width, height });
       } else if (draft.tool === 'blur') {
         onAddBlur({ x, y, width, height });
+      } else if (draft.tool === 'spotlight') {
+        onAddSpotlight({ x, y, width, height });
       }
     }
     setDraft(null);
@@ -190,6 +194,83 @@ export function AnnotationCanvas({
             draggable={false}
             className="w-full h-full block rounded-lg pointer-events-none select-none"
           />
+
+          {/* Spotlight Dimming Scrim (illuminates spotlighted areas, dims everything else) */}
+          {(annotations.some((a) => a.kind === 'spotlight') || draft?.tool === 'spotlight') && (
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none rounded-lg overflow-hidden"
+              viewBox={`0 0 ${displayW} ${displayH}`}
+            >
+              <defs>
+                <mask id="pinsnap-spotlight-mask">
+                  <rect x={0} y={0} width={displayW} height={displayH} fill="#FFFFFF" />
+                  {annotations.map((ann) =>
+                    ann.kind === 'spotlight' ? (
+                      <rect
+                        key={ann.id}
+                        x={ann.x * displayW}
+                        y={ann.y * displayH}
+                        width={ann.width * displayW}
+                        height={ann.height * displayH}
+                        rx={8}
+                        fill="#000000"
+                      />
+                    ) : null,
+                  )}
+                  {draft && draft.tool === 'spotlight' && (
+                    <rect
+                      x={Math.min(draft.x1, draft.x2) * displayW}
+                      y={Math.min(draft.y1, draft.y2) * displayH}
+                      width={Math.abs(draft.x2 - draft.x1) * displayW}
+                      height={Math.abs(draft.y2 - draft.y1) * displayH}
+                      rx={8}
+                      fill="#000000"
+                    />
+                  )}
+                </mask>
+              </defs>
+              <rect
+                x={0}
+                y={0}
+                width={displayW}
+                height={displayH}
+                fill="rgba(8, 10, 16, 0.58)"
+                mask="url(#pinsnap-spotlight-mask)"
+              />
+            </svg>
+          )}
+
+          {/* Interactive Spotlight borders (click to select, double-click or Delete to remove) */}
+          {annotations
+            .filter((a) => a.kind === 'spotlight')
+            .map((ann) => {
+              if (ann.kind !== 'spotlight') return null;
+              const isSelected = selectedId === ann.id;
+              return (
+                <div
+                  key={ann.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectChange(ann.id);
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteAnnotation(ann.id);
+                  }}
+                  title="Spotlight region (double-click or Delete to remove)"
+                  className="absolute rounded-lg cursor-pointer transition-shadow"
+                  style={{
+                    left: `${ann.x * 100}%`,
+                    top: `${ann.y * 100}%`,
+                    width: `${ann.width * 100}%`,
+                    height: `${ann.height * 100}%`,
+                    boxShadow: isSelected
+                      ? '0 0 0 2px #F43F5E'
+                      : '0 0 0 1.5px rgba(255, 255, 255, 0.55)',
+                  }}
+                />
+              );
+            })}
 
           {/* Blur / Redact Overlays */}
           {annotations

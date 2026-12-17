@@ -4,6 +4,7 @@ import {
   addBlur,
   addBox,
   addPin,
+  addSpotlight,
   deleteAnnotation,
   getNumberedItems,
   movePin,
@@ -73,5 +74,18 @@ describe('pin & annotation management', () => {
 
     expect(initial[0].kind === 'pin' && initial[0].note).toBe('');
     expect(updated[0].kind === 'pin' && updated[0].note).toBe('Fix button contrast');
+  });
+
+  it('adds spotlight regions without affecting pin numbering', () => {
+    let list: Annotation[] = [];
+    list = addPin(list, { x: 0.2, y: 0.2, color: '#F43F5E', id: 'p1' }).annotations;
+    list = addSpotlight(list, { x: 0.1, y: 0.1, width: 0.4, height: 0.3, id: 'sp1' }).annotations;
+    list = addPin(list, { x: 0.7, y: 0.7, color: '#6366F1', id: 'p2' }).annotations;
+
+    expect(list.some((a) => a.id === 'sp1' && a.kind === 'spotlight')).toBe(true);
+    expect(getNumberedItems(list).map((p) => [p.id, p.number])).toEqual([
+      ['p1', 1],
+      ['p2', 2],
+    ]);
   });
 });

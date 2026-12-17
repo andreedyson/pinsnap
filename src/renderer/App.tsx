@@ -4,6 +4,7 @@ import {
   addBlur,
   addBox,
   addPin,
+  addSpotlight,
   deleteAnnotation,
   movePin,
   updateAnnotationNote,
@@ -309,6 +310,7 @@ export function App() {
       else if (e.key === '2') setActiveTool('box');
       else if (e.key === '3') setActiveTool('arrow');
       else if (e.key === '4') setActiveTool('blur');
+      else if (e.key === '5') setActiveTool('spotlight');
       else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedId) {
         e.preventDefault();
         commitAnnotations((prev) => deleteAnnotation(prev, selectedId));
@@ -393,6 +395,10 @@ export function App() {
     commitAnnotations((prev) => addBlur(prev, rect).annotations);
   };
 
+  const handleAddSpotlight = (rect: { x: number; y: number; width: number; height: number }) => {
+    commitAnnotations((prev) => addSpotlight(prev, rect).annotations);
+  };
+
   const handleUpdateNote = (id: string, note: string) => {
     setHistory((h) => ({
       ...h,
@@ -431,7 +437,7 @@ export function App() {
   };
 
   const isMac = window.pinsnap?.platform === 'darwin';
-  const hotkeyLabel = (settings?.hotkey ?? 'CommandOrControl+Shift+2')
+  const hotkeyLabel = (settings?.hotkey ?? 'CommandOrControl+Shift+6')
     .replace('CommandOrControl', isMac ? '⌘' : 'Ctrl')
     .replace('Shift', isMac ? '⇧' : 'Shift')
     .replace(/\+/g, isMac ? '' : '+');
@@ -510,6 +516,7 @@ export function App() {
               onAddBox={handleAddBox}
               onAddArrow={handleAddArrow}
               onAddBlur={handleAddBlur}
+              onAddSpotlight={handleAddSpotlight}
               onDeleteAnnotation={handleDeleteAnnotation}
             />
 

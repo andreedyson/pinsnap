@@ -94,6 +94,40 @@ export async function renderAnnotatedPng(
     }
   }
 
+  // 2.5 Spotlight Dimming Mask (dims everything outside spotlight rectangles)
+  const spotlights = annotations.filter((a) => a.kind === 'spotlight');
+  if (spotlights.length > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    for (const sp of spotlights) {
+      if (sp.kind !== 'spotlight') continue;
+      const sx = sp.x * width;
+      const sy = sp.y * height;
+      const sw = sp.width * width;
+      const sh = sp.height * height;
+      const r = Math.min(8 * scale, sw / 2, sh / 2);
+      ctx.moveTo(sx + r, sy);
+      ctx.arcTo(sx + sw, sy, sx + sw, sy + sh, r);
+      ctx.arcTo(sx + sw, sy + sh, sx, sy + sh, r);
+      ctx.arcTo(sx, sy + sh, sx, sy, r);
+      ctx.arcTo(sx, sy, sx + sw, sy, r);
+      ctx.closePath();
+    }
+    ctx.fillStyle = 'rgba(8, 10, 16, 0.58)';
+    ctx.fill('evenodd');
+
+    // Crisp subtle white rim around each illuminated spotlight area
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = Math.max(2, 1.5 * scale);
+    for (const sp of spotlights) {
+      if (sp.kind !== 'spotlight') continue;
+      drawRoundedRect(ctx, sp.x * width, sp.y * height, sp.width * width, sp.height * height, 8 * scale);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // 3. Highlight Boxes
   for (const ann of annotations) {
     if (ann.kind !== 'box') continue;
