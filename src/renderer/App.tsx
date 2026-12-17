@@ -1,0 +1,577 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  addArrow,
+  addBlur,
+  addBox,
+  addPin,
+  deleteAnnotation,
+  movePin,
+  updateAnnotationNote,
+} from '@shared/pins';
+import { buildStructuredPrompt, IMAGE_PATH_PLACEHOLDER } from '@shared/prompt';
+import type {
+  AccentColor,
+  Annotation,
+  AppSettings,
+  ImageDocument,
+  PromptFormat,
+  ToolType,
+} from '@shared/types';
+import { AnnotationCanvas } from './components/AnnotationCanvas';
+import { EmptyState } from './components/EmptyState';
+import { PromptSidebar } from './components/PromptSidebar';
+import { SettingsModal } from './components/SettingsModal';
+import { Toolbar } from './components/Toolbar';
+import { renderAnnotatedPng } from './lib/exportCanvas';
+import { createSampleUiScreenshot } from './lib/sampleScreenshot';
+
+interface HistoryState {
+  past: Annotation[][];
+  present: Annotation[];
+  future: Annotation[][];
+}
+
+const INITIAL_HISTORY: HistoryState = { past: [], present: [], future: [] };
+
+export function App() {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+  const [doc, setDoc] = useState<ImageDocument | null>(null);
+  const [history, setHistory] = useState<HistoryState>(INITIAL_HISTORY);
+  const [activeTool, setActiveTool] = useState<ToolType>('pin');
+  const [activeColor, setActiveColor] = useState<AccentColor>('#F43F5E');
+  const [zoom, setZoom] = useState<number | 'fit'>('fit');
+  const [instruction, setInstruction] = useState('');
+  const [promptFormat, setPromptFormat] = useState<PromptFormat>('agent');
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusRequestId, setFocusRequestId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{ text: string; tone?: 'ok' | 'err' } | null>(
+    null,
+  );
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragBeforeRef = useRef<Annotation[] | null>(null);
+
+  const flashStatus = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
+    setStatusBanner({ text, tone });
+    setTimeout(() => {
+      setStatusBanner((curr) => (curr?.text === text ? null : curr));
+    }, 2600);
+  }, []);
+
+  // Load initial settings & OS theme sync
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = (pref: AppSettings['theme']) => {
+      const dark = pref === 'system' ? media.matches : pref === 'dark';
+      setIsDark(dark);
+      document.documentElement.classList.toggle('dark', dark);
+    };
+
+    void window.pinsnap?.getSettings().then((s) => {
+      setSettings(s);
+      setPromptFormat(s.defaultPromptFormat);
+      applyTheme(s.theme);
+    });
+
+    const onMediaChange = () => {
+      setSettings((curr) => {
+        if (!curr || curr.theme === 'system') {
+          const dark = media.matches;
+          setIsDark(dark);
+          document.documentElement.classList.toggle('dark', dark);
+        }
+        return curr;
+      });
+    };
+
+    media.addEventListener('change', onMediaChange);
+    return () => media.removeEventListener('change', onMediaChange);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  const loadNewDocument = useCallback((nextDoc: ImageDocument) => {
+    setDoc(nextDoc);
+    setHistory(INITIAL_HISTORY);
+    setSelectedId(null);
+    setHoveredId(null);
+    setZoom('fit');
+    setActiveTool('pin');
+  }, []);
+
+  // Listen to Electron main events
+  useEffect(() => {
+    const offImg = window.pinsnap?.onImageLoaded((loadedDoc) => {
+      loadNewDocument(loadedDoc);
+    });
+    const offSettings = window.pinsnap?.onOpenSettings(() => {
+      setSettingsOpen(true);
+    });
+    return () => {
+      offImg?.();
+      offSettings?.();
+    };
+  }, [loadNewDocument]);
+
+  // History helpers
+  const commitAnnotations = useCallback((updater: (prev: Annotation[]) => Annotation[]) => {
+    setHistory((h) => {
+      const next = updater(h.present);
+      return {
+        past: [...h.past.slice(-49), h.present],
+        present: next,
+        future: [],
+      };
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const previous = h.past[h.past.length - 1];
+      return {
+        past: h.past.slice(0, -1),
+        present: previous,
+        future: [h.present, ...h.future],
+      };
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0];
+      return {
+        past: [...h.past, h.present],
+        present: next,
+        future: h.future.slice(1),
+      };
+    });
+  }, []);
+
+  // Load image from File/Blob (Paste or Drag & Drop)
+  const loadFromFile = useCallback(
+    (file: File) => {
+      if (!file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        const img = new Image();
+        img.onload = () => {
+          loadNewDocument({
+            dataUrl,
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+            sourceLabel: file.name || 'Pasted Image',
+          });
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    },
+    [loadNewDocument],
+  );
+
+  // Global Paste listener (works anywhere when not typing in an input, or when pasting an image)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            loadFromFile(file);
+            flashStatus('Pasted screenshot from clipboard');
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [loadFromFile, flashStatus]);
+
+  // Export actions
+  const handleCopyImage = useCallback(async () => {
+    if (!doc || isExporting) return;
+    setIsExporting(true);
+    try {
+      const pngDataUrl = await renderAnnotatedPng(doc, history.present);
+      await window.pinsnap?.copyImageDataUrl(pngDataUrl);
+      flashStatus('Copied 2× annotated PNG to clipboard');
+    } catch {
+      flashStatus('Failed to copy image', 'err');
+    } finally {
+      setIsExporting(false);
+    }
+  }, [doc, history.present, isExporting, flashStatus]);
+
+  const handleCopyPromptAndSave = useCallback(async () => {
+    if (!doc || isExporting) return;
+    setIsExporting(true);
+    try {
+      const pngDataUrl = await renderAnnotatedPng(doc, history.present);
+      const promptTemplate = buildStructuredPrompt({
+        annotations: history.present,
+        format: promptFormat,
+        instruction,
+        imagePath: IMAGE_PATH_PLACEHOLDER,
+      });
+
+      const res = await window.pinsnap?.saveAutoAndCopyPrompt({
+        dataUrl: pngDataUrl,
+        promptTemplate,
+      });
+      if (res?.ok) {
+        flashStatus('Saved PNG & copied structured prompt to clipboard');
+      } else {
+        flashStatus(res?.error ?? 'Failed to save & copy', 'err');
+      }
+    } catch {
+      flashStatus('Export failed', 'err');
+    } finally {
+      setIsExporting(false);
+    }
+  }, [doc, history.present, promptFormat, instruction, isExporting, flashStatus]);
+
+  const handleSaveDialog = useCallback(async () => {
+    if (!doc || isExporting) return;
+    setIsExporting(true);
+    try {
+      const pngDataUrl = await renderAnnotatedPng(doc, history.present);
+      const res = await window.pinsnap?.savePngDialog(pngDataUrl);
+      if (res?.ok) {
+        flashStatus('Saved annotated PNG');
+      } else if (!res?.canceled) {
+        flashStatus(res?.error ?? 'Save failed', 'err');
+      }
+    } finally {
+      setIsExporting(false);
+    }
+  }, [doc, history.present, isExporting, flashStatus]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      const mod = e.metaKey || e.ctrlKey;
+
+      if (mod && e.key === 'Enter') {
+        e.preventDefault();
+        void handleCopyPromptAndSave();
+        return;
+      }
+
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        void handleCopyImage();
+        return;
+      }
+
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveDialog();
+        return;
+      }
+
+      if (mod && e.key === '0') {
+        e.preventDefault();
+        setZoom('fit');
+        return;
+      }
+
+      if (mod && e.key.toLowerCase() === 'z' && !isTyping) {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === '1') setActiveTool('pin');
+      else if (e.key === '2') setActiveTool('box');
+      else if (e.key === '3') setActiveTool('arrow');
+      else if (e.key === '4') setActiveTool('blur');
+      else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedId) {
+        e.preventDefault();
+        commitAnnotations((prev) => deleteAnnotation(prev, selectedId));
+        setSelectedId(null);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleCopyPromptAndSave,
+    handleCopyImage,
+    handleSaveDialog,
+    handleUndo,
+    handleRedo,
+    selectedId,
+    commitAnnotations,
+  ]);
+
+  const handleCapture = async () => {
+    const res = await window.pinsnap?.captureScreen();
+    if (res && !res.ok && !res.canceled && res.error) {
+      flashStatus(res.error, 'err');
+    }
+  };
+
+  const handleToggleTheme = () => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    void window.pinsnap?.updateSettings({ theme: nextDark ? 'dark' : 'light' }).then(setSettings);
+  };
+
+  const handleAddPin = (x: number, y: number) => {
+    let createdId = '';
+    commitAnnotations((prev) => {
+      const res = addPin(prev, { x, y, color: activeColor });
+      createdId = res.pin.id;
+      return res.annotations;
+    });
+    setSelectedId(createdId);
+    setFocusRequestId(createdId);
+  };
+
+  const handleMovePin = (id: string, x: number, y: number, commit: boolean) => {
+    if (!commit) {
+      if (!dragBeforeRef.current) {
+        dragBeforeRef.current = history.present;
+      }
+      setHistory((h) => ({
+        ...h,
+        present: movePin(h.present, id, x, y),
+      }));
+    } else {
+      const before = dragBeforeRef.current;
+      dragBeforeRef.current = null;
+      if (before) {
+        setHistory((h) => ({
+          past: [...h.past.slice(-49), before],
+          present: movePin(h.present, id, x, y),
+          future: [],
+        }));
+      }
+    }
+  };
+
+  const handleAddBox = (rect: { x: number; y: number; width: number; height: number }) => {
+    let createdId = '';
+    commitAnnotations((prev) => {
+      const res = addBox(prev, { ...rect, color: activeColor, withPin: true });
+      createdId = res.box.id;
+      return res.annotations;
+    });
+    setSelectedId(createdId);
+    setFocusRequestId(createdId);
+  };
+
+  const handleAddArrow = (line: { x1: number; y1: number; x2: number; y2: number }) => {
+    commitAnnotations((prev) => addArrow(prev, { ...line, color: activeColor }).annotations);
+  };
+
+  const handleAddBlur = (rect: { x: number; y: number; width: number; height: number }) => {
+    commitAnnotations((prev) => addBlur(prev, rect).annotations);
+  };
+
+  const handleUpdateNote = (id: string, note: string) => {
+    setHistory((h) => ({
+      ...h,
+      present: updateAnnotationNote(h.present, id, note),
+    }));
+  };
+
+  const handleDeleteAnnotation = (id: string) => {
+    commitAnnotations((prev) => deleteAnnotation(prev, id));
+    if (selectedId === id) setSelectedId(null);
+    if (hoveredId === id) setHoveredId(null);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) loadFromFile(file);
+  };
+
+  const handlePasteButton = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          loadFromFile(new File([blob], 'Clipboard.png', { type: imgType }));
+          return;
+        }
+      }
+      flashStatus('No image found in clipboard — press ⌘V / Ctrl+V after copying one', 'err');
+    } catch {
+      flashStatus('Press ⌘V / Ctrl+V to paste directly from clipboard');
+    }
+  };
+
+  const isMac = window.pinsnap?.platform === 'darwin';
+  const hotkeyLabel = (settings?.hotkey ?? 'CommandOrControl+Shift+2')
+    .replace('CommandOrControl', isMac ? '⌘' : 'Ctrl')
+    .replace('Shift', isMac ? '⇧' : 'Shift')
+    .replace(/\+/g, isMac ? '' : '+');
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col app-surface overflow-hidden relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragOver(false);
+      }}
+      onDrop={handleDrop}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) loadFromFile(f);
+          e.target.value = '';
+        }}
+      />
+
+      <Toolbar
+        activeTool={activeTool}
+        onSelectTool={setActiveTool}
+        activeColor={activeColor}
+        onSelectColor={setActiveColor}
+        canUndo={history.past.length > 0}
+        canRedo={history.future.length > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        zoom={zoom}
+        onZoomIn={() => setZoom((z) => Math.min(2.5, (z === 'fit' ? 1 : z) + 0.25))}
+        onZoomOut={() => setZoom((z) => Math.max(0.25, (z === 'fit' ? 1 : z) - 0.25))}
+        onZoomFit={() => setZoom('fit')}
+        hasImage={Boolean(doc)}
+        isDark={isDark}
+        onToggleTheme={handleToggleTheme}
+        onCapture={() => void handleCapture()}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <main className="flex-1 min-h-0 flex overflow-hidden">
+        {doc ? (
+          <AnnotationCanvas
+            doc={doc}
+            annotations={history.present}
+            activeTool={activeTool}
+            activeColor={activeColor}
+            zoom={zoom}
+            hoveredId={hoveredId}
+            selectedId={selectedId}
+            onHoverChange={setHoveredId}
+            onSelectChange={setSelectedId}
+            onAddPin={handleAddPin}
+            onMovePin={handleMovePin}
+            onAddBox={handleAddBox}
+            onAddArrow={handleAddArrow}
+            onAddBlur={handleAddBlur}
+            onDeleteAnnotation={handleDeleteAnnotation}
+          />
+        ) : (
+          <EmptyState
+            hotkeyLabel={hotkeyLabel}
+            onCapture={() => void handleCapture()}
+            onPaste={() => void handlePasteButton()}
+            onOpenFilePicker={() => fileInputRef.current?.click()}
+            onLoadSample={() => {
+              loadNewDocument(createSampleUiScreenshot());
+              flashStatus('Sample UI loaded — click anywhere to drop Pin #1');
+            }}
+          />
+        )}
+
+        <PromptSidebar
+          annotations={history.present}
+          instruction={instruction}
+          onInstructionChange={setInstruction}
+          format={promptFormat}
+          onFormatChange={setPromptFormat}
+          hoveredId={hoveredId}
+          selectedId={selectedId}
+          focusRequestId={focusRequestId}
+          onHoverChange={setHoveredId}
+          onSelectChange={setSelectedId}
+          onUpdateNote={handleUpdateNote}
+          onDeleteAnnotation={handleDeleteAnnotation}
+          hasImage={Boolean(doc)}
+          isExporting={isExporting}
+          onCopyImage={() => void handleCopyImage()}
+          onCopyPromptAndSave={() => void handleCopyPromptAndSave()}
+          onSaveDialog={() => void handleSaveDialog()}
+          onCopyPromptOnly={(text) => {
+            void window.pinsnap?.copyText(text);
+          }}
+        />
+      </main>
+
+      {/* Drag & drop overlay */}
+      {isDragOver && (
+        <div className="fixed inset-0 z-40 bg-[#F43F5E]/12 border-2 border-dashed border-[#F43F5E] backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+          <div className="px-5 py-2.5 rounded-xl bg-[#111318]/90 text-white text-[14px] font-semibold shadow-xl">
+            Drop screenshot to annotate in PinSnap
+          </div>
+        </div>
+      )}
+
+      {/* Subtle floating status confirmation pill */}
+      {statusBanner && (
+        <div
+          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full text-[12px] font-medium shadow-lg border transition-all ${
+            statusBanner.tone === 'err'
+              ? 'bg-rose-600 text-white border-rose-500'
+              : 'bg-[#14171F] text-white border-white/12'
+          }`}
+        >
+          {statusBanner.text}
+        </div>
+      )}
+
+      {settingsOpen && settings && (
+        <SettingsModal
+          settings={settings}
+          onSave={async (patch) => {
+            const updated = await window.pinsnap?.updateSettings(patch);
+            if (updated) {
+              setSettings(updated);
+              setPromptFormat(updated.defaultPromptFormat);
+              flashStatus('Settings saved');
+            }
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

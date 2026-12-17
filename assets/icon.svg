@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Deep obsidian-indigo squircle base -->
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2338"/>
+      <stop offset="52%" stop-color="#131624"/>
+      <stop offset="100%" stop-color="#0B0D16"/>
+    </linearGradient>
+
+    <!-- Subtle top-left studio light -->
+    <radialGradient id="topGlow" cx="28%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle coral ambient glow behind the pin -->
+    <radialGradient id="pinGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#F43F5E" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#F43F5E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Vibrant coral pin badge gradient -->
+    <linearGradient id="coralGrad" x1="360" y1="300" x2="680" y2="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB7185"/>
+      <stop offset="45%" stop-color="#F43F5E"/>
+      <stop offset="100%" stop-color="#D91B42"/>
+    </linearGradient>
+
+    <!-- Crisp edge highlight for squircle -->
+    <linearGradient id="rimGrad" x1="512" y1="92" x2="512" y2="932" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow for the pin badge -->
+    <filter id="pinShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#05060C" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+  <!-- Main macOS-proportioned rounded squircle -->
+  <rect x="92" y="92" width="840" height="840" rx="192" fill="url(#bgGrad)"/>
+  <rect x="92" y="92" width="840" height="840" rx="192" fill="url(#topGlow)"/>
+
+  <!-- Subtle inner border rim -->
+  <rect x="98" y="98" width="828" height="828" rx="186" fill="none" stroke="url(#rimGrad)" stroke-width="4"/>
+
+  <!-- Subtle viewfinder inner frame glass -->
+  <rect x="234" y="234" width="556" height="556" rx="64" fill="#FFFFFF" fill-opacity="0.025" stroke="#94A3B8" stroke-opacity="0.12" stroke-width="3"/>
+
+  <!-- Minimalist geometric viewfinder corner brackets -->
+  <g fill="none" stroke="#E2E8F0" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <!-- Top-left -->
+    <path d="M 228 340 L 228 264 Q 228 228 264 228 L 340 228"/>
+    <!-- Top-right -->
+    <path d="M 684 228 L 760 228 Q 796 228 796 264 L 796 340"/>
+    <!-- Bottom-left -->
+    <path d="M 228 684 L 228 760 Q 228 796 264 796 L 340 796"/>
+    <!-- Bottom-right -->
+    <path d="M 684 796 L 760 796 Q 796 796 796 760 L 796 684"/>
+  </g>
+
+  <!-- Ambient glow behind pin -->
+  <circle cx="512" cy="512" r="260" fill="url(#pinGlow)"/>
+
+  <!-- Pin badge with subtle white halo ring -->
+  <g filter="url(#pinShadow)">
+    <!-- Outer crisp white ring -->
+    <circle cx="512" cy="512" r="192" fill="#FFFFFF"/>
+    <!-- Coral core -->
+    <circle cx="512" cy="512" r="168" fill="url(#coralGrad)"/>
+    <!-- Subtle inner specular highlight -->
+    <path d="M 380 426 A 158 158 0 0 1 644 426" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="10" stroke-linecap="round"/>
+  </g>
+
+  <!-- Crisp geometric numeral "1" (font-independent path) -->
+  <path d="M 456 446 L 516 398 L 548 398 L 548 614 L 500 614 L 500 452 L 456 486 Z"
+        fill="#FFFFFF"
+        stroke="#FFFFFF"
+        stroke-width="6"
+        stroke-linejoin="round"/>
+</svg>

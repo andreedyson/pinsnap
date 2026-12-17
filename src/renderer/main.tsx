@@ -1,0 +1,19 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { App } from './App';
+import { CaptureOverlay } from './components/CaptureOverlay';
+import { ScreenshotToast } from './components/ScreenshotToast';
+import './index.css';
+
+function RootRouter() {
+  const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'capture') return <CaptureOverlay />;
+  if (hash === 'toast') return <ScreenshotToast />;
+  return <App />;
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <RootRouter />
+  </React.StrictMode>,
+);
