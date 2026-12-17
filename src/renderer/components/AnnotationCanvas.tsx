@@ -1,12 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clamp01 } from '@shared/pins';
 import type { AccentColor, Annotation, ImageDocument, ToolType } from '@shared/types';
+import { ToolDock } from './ToolDock';
 
 interface AnnotationCanvasProps {
   doc: ImageDocument;
   annotations: Annotation[];
   activeTool: ToolType;
+  onSelectTool: (tool: ToolType) => void;
   activeColor: AccentColor;
+  onSelectColor: (color: AccentColor) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   zoom: number | 'fit';
   hoveredId: string | null;
   selectedId: string | null;
@@ -32,7 +39,13 @@ export function AnnotationCanvas({
   doc,
   annotations,
   activeTool,
+  onSelectTool,
   activeColor,
+  onSelectColor,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   zoom,
   hoveredId,
   selectedId,
@@ -66,10 +79,11 @@ export function AnnotationCanvas({
     return () => observer.disconnect();
   }, []);
 
-  // Compute display dimensions
-  const padding = 56;
-  const availW = Math.max(200, containerSize.width - padding);
-  const availH = Math.max(200, containerSize.height - padding);
+  // Leave generous room at bottom for the floating tool dock
+  const horizPadding = 56;
+  const vertPadding = 132;
+  const availW = Math.max(200, containerSize.width - horizPadding);
+  const availH = Math.max(200, containerSize.height - vertPadding);
   const fitScale = Math.min(availW / doc.width, availH / doc.height, 1);
   const effectiveScale = zoom === 'fit' ? fitScale : zoom;
   const displayW = Math.max(120, Math.round(doc.width * effectiveScale));
@@ -145,272 +159,267 @@ export function AnnotationCanvas({
     setDraft(null);
   };
 
-  const cursorClass =
-    activeTool === 'pin'
-      ? 'cursor-crosshair'
-      : activeTool === 'blur'
-        ? 'cursor-cell'
-        : 'cursor-crosshair';
+  const cursorClass = activeTool === 'blur' ? 'cursor-cell' : 'cursor-crosshair';
 
   return (
-    <div
-      ref={containerRef}
-      className="flex-1 h-full overflow-auto studio-dot-grid flex items-center justify-center p-7 relative"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onSelectChange(null);
-      }}
-    >
-      {/* Centered Elevated Screenshot Stage */}
+    <div className="flex-1 h-full relative overflow-hidden">
       <div
-        ref={stageRef}
-        onPointerDown={handleStagePointerDown}
-        onPointerMove={handleStagePointerMove}
-        onPointerUp={handleStagePointerUp}
-        className={`relative rounded-lg overflow-visible shrink-0 transition-shadow ${cursorClass}`}
-        style={{
-          width: displayW,
-          height: displayH,
-          boxShadow:
-            '0 20px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(128, 128, 140, 0.18)',
+        ref={containerRef}
+        className="w-full h-full overflow-auto studio-dot-grid flex items-center justify-center pt-6 pb-24 px-7"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onSelectChange(null);
         }}
       >
-        <img
-          src={doc.dataUrl}
-          alt={doc.sourceLabel ?? 'Screenshot'}
-          draggable={false}
-          className="w-full h-full block rounded-lg pointer-events-none select-none"
-        />
+        {/* Centered Elevated Screenshot Stage */}
+        <div
+          ref={stageRef}
+          onPointerDown={handleStagePointerDown}
+          onPointerMove={handleStagePointerMove}
+          onPointerUp={handleStagePointerUp}
+          className={`relative rounded-lg overflow-visible shrink-0 transition-shadow ${cursorClass}`}
+          style={{
+            width: displayW,
+            height: displayH,
+            boxShadow:
+              '0 20px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(128, 128, 140, 0.18)',
+          }}
+        >
+          <img
+            src={doc.dataUrl}
+            alt={doc.sourceLabel ?? 'Screenshot'}
+            draggable={false}
+            className="w-full h-full block rounded-lg pointer-events-none select-none"
+          />
 
-        {/* Blur / Redact Overlays */}
-        {annotations
-          .filter((a) => a.kind === 'blur')
-          .map((ann) => {
-            if (ann.kind !== 'blur') return null;
-            const isSelected = selectedId === ann.id;
+          {/* Blur / Redact Overlays */}
+          {annotations
+            .filter((a) => a.kind === 'blur')
+            .map((ann) => {
+              if (ann.kind !== 'blur') return null;
+              const isSelected = selectedId === ann.id;
+              return (
+                <div
+                  key={ann.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectChange(ann.id);
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteAnnotation(ann.id);
+                  }}
+                  title="Blur region (double-click or Delete to remove)"
+                  className="absolute rounded-md transition-all cursor-pointer"
+                  style={{
+                    left: `${ann.x * 100}%`,
+                    top: `${ann.y * 100}%`,
+                    width: `${ann.width * 100}%`,
+                    height: `${ann.height * 100}%`,
+                    backdropFilter: `blur(${ann.intensity}px)`,
+                    WebkitBackdropFilter: `blur(${ann.intensity}px)`,
+                    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+                    boxShadow: isSelected
+                      ? '0 0 0 2px #F43F5E'
+                      : 'inset 0 0 0 1px rgba(255,255,255,0.28)',
+                  }}
+                />
+              );
+            })}
+
+          {/* Pixel-accurate Vector SVG Layer for Boxes & Arrows */}
+          <svg
+            className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
+            viewBox={`0 0 ${displayW} ${displayH}`}
+          >
+            {annotations.map((ann) => {
+              if (ann.kind === 'box') {
+                const isHighlighted = hoveredId === ann.id || selectedId === ann.id;
+                return (
+                  <rect
+                    key={ann.id}
+                    x={ann.x * displayW}
+                    y={ann.y * displayH}
+                    width={ann.width * displayW}
+                    height={ann.height * displayH}
+                    rx={6}
+                    fill={`${ann.color}1C`}
+                    stroke={ann.color}
+                    strokeWidth={isHighlighted ? 3.5 : 2.5}
+                  />
+                );
+              }
+              if (ann.kind === 'arrow') {
+                const x1 = ann.x1 * displayW;
+                const y1 = ann.y1 * displayH;
+                const x2 = ann.x2 * displayW;
+                const y2 = ann.y2 * displayH;
+                const angle = Math.atan2(y2 - y1, x2 - x1);
+                const head = 15;
+                const lineEndX = x2 - Math.cos(angle) * (head * 0.6);
+                const lineEndY = y2 - Math.sin(angle) * (head * 0.6);
+                const ax1 = x2 - head * Math.cos(angle - Math.PI / 6);
+                const ay1 = y2 - head * Math.sin(angle - Math.PI / 6);
+                const ax2 = x2 - head * Math.cos(angle + Math.PI / 6);
+                const ay2 = y2 - head * Math.sin(angle + Math.PI / 6);
+
+                return (
+                  <g key={ann.id}>
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={lineEndX}
+                      y2={lineEndY}
+                      stroke="#FFFFFF"
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                      opacity={0.92}
+                    />
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={lineEndX}
+                      y2={lineEndY}
+                      stroke={ann.color}
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={`${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}`}
+                      fill={ann.color}
+                      stroke="#FFFFFF"
+                      strokeWidth={1.6}
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                );
+              }
+              return null;
+            })}
+
+            {/* Live Drag Draft */}
+            {draft && draft.tool === 'box' && (
+              <rect
+                x={Math.min(draft.x1, draft.x2) * displayW}
+                y={Math.min(draft.y1, draft.y2) * displayH}
+                width={Math.abs(draft.x2 - draft.x1) * displayW}
+                height={Math.abs(draft.y2 - draft.y1) * displayH}
+                rx={6}
+                fill={`${activeColor}18`}
+                stroke={activeColor}
+                strokeWidth={2.5}
+                strokeDasharray="6 4"
+              />
+            )}
+
+            {draft && draft.tool === 'blur' && (
+              <rect
+                x={Math.min(draft.x1, draft.x2) * displayW}
+                y={Math.min(draft.y1, draft.y2) * displayH}
+                width={Math.abs(draft.x2 - draft.x1) * displayW}
+                height={Math.abs(draft.y2 - draft.y1) * displayH}
+                rx={6}
+                fill="rgba(15, 23, 42, 0.25)"
+                stroke="#94A3B8"
+                strokeWidth={2}
+                strokeDasharray="5 4"
+              />
+            )}
+
+            {draft && draft.tool === 'arrow' && (
+              <line
+                x1={draft.x1 * displayW}
+                y1={draft.y1 * displayH}
+                x2={draft.x2 * displayW}
+                y2={draft.y2 * displayH}
+                stroke={activeColor}
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeDasharray="6 4"
+              />
+            )}
+          </svg>
+
+          {/* Interactive Box corner badges */}
+          {annotations.map((ann) => {
+            if (ann.kind !== 'box' || typeof ann.pinNumber !== 'number') return null;
+            const isHovered = hoveredId === ann.id;
             return (
-              <div
-                key={ann.id}
+              <button
+                key={`badge-${ann.id}`}
+                type="button"
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onSelectChange(ann.id);
                 }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteAnnotation(ann.id);
-                }}
-                title="Blur region (double-click or Delete to remove)"
-                className="absolute rounded-md transition-all cursor-pointer group"
+                onMouseEnter={() => onHoverChange(ann.id)}
+                onMouseLeave={() => onHoverChange(null)}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-white text-[11px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white shadow-md cursor-pointer transition-transform ${
+                  isHovered ? 'pin-pulse scale-110' : ''
+                }`}
                 style={{
                   left: `${ann.x * 100}%`,
                   top: `${ann.y * 100}%`,
-                  width: `${ann.width * 100}%`,
-                  height: `${ann.height * 100}%`,
-                  backdropFilter: `blur(${ann.intensity}px)`,
-                  WebkitBackdropFilter: `blur(${ann.intensity}px)`,
-                  backgroundColor: 'rgba(15, 23, 42, 0.14)',
-                  boxShadow: isSelected
-                    ? '0 0 0 2px #F43F5E'
-                    : 'inset 0 0 0 1px rgba(255,255,255,0.28)',
+                  backgroundColor: ann.color,
                 }}
-              />
+              >
+                {ann.pinNumber}
+              </button>
             );
           })}
 
-        {/* Vector SVG Layer for Boxes & Arrows (+ live draft) */}
-        <svg
-          className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
-          viewBox="0 0 1000 1000"
-          preserveAspectRatio="none"
-        >
+          {/* Draggable Numbered Pins */}
           {annotations.map((ann) => {
-            if (ann.kind === 'box') {
-              const isHighlighted = hoveredId === ann.id || selectedId === ann.id;
-              return (
-                <rect
-                  key={ann.id}
-                  x={ann.x * 1000}
-                  y={ann.y * 1000}
-                  width={ann.width * 1000}
-                  height={ann.height * 1000}
-                  rx={6}
-                  fill={`${ann.color}1C`}
-                  stroke={ann.color}
-                  strokeWidth={isHighlighted ? 4 : 2.5}
-                  vectorEffect="non-scaling-stroke"
-                />
-              );
-            }
-            if (ann.kind === 'arrow') {
-              const x1 = ann.x1 * displayW;
-              const y1 = ann.y1 * displayH;
-              const x2 = ann.x2 * displayW;
-              const y2 = ann.y2 * displayH;
-              const angle = Math.atan2(y2 - y1, x2 - x1);
-              const head = 13;
-              const ax1 = ((x2 - head * Math.cos(angle - Math.PI / 6)) / displayW) * 1000;
-              const ay1 = ((y2 - head * Math.sin(angle - Math.PI / 6)) / displayH) * 1000;
-              const ax2 = ((x2 - head * Math.cos(angle + Math.PI / 6)) / displayW) * 1000;
-              const ay2 = ((y2 - head * Math.sin(angle + Math.PI / 6)) / displayH) * 1000;
+            if (ann.kind !== 'pin') return null;
+            const isHovered = hoveredId === ann.id;
+            const isSelected = selectedId === ann.id;
 
-              return (
-                <g key={ann.id}>
-                  <line
-                    x1={ann.x1 * 1000}
-                    y1={ann.y1 * 1000}
-                    x2={ann.x2 * 1000}
-                    y2={ann.y2 * 1000}
-                    stroke="#FFFFFF"
-                    strokeWidth={6}
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                    opacity={0.9}
-                  />
-                  <line
-                    x1={ann.x1 * 1000}
-                    y1={ann.y1 * 1000}
-                    x2={ann.x2 * 1000}
-                    y2={ann.y2 * 1000}
-                    stroke={ann.color}
-                    strokeWidth={3.2}
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <polygon
-                    points={`${ann.x2 * 1000},${ann.y2 * 1000} ${ax1},${ay1} ${ax2},${ay2}`}
-                    fill={ann.color}
-                    stroke="#FFFFFF"
-                    strokeWidth={1.5}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </g>
-              );
-            }
-            return null;
+            return (
+              <button
+                key={ann.id}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onSelectChange(ann.id);
+                  setDraggingPinId(ann.id);
+                  stageRef.current?.setPointerCapture(e.pointerId);
+                }}
+                onMouseEnter={() => onHoverChange(ann.id)}
+                onMouseLeave={() => onHoverChange(null)}
+                title={
+                  ann.note ? `Pin #${ann.number}: ${ann.note}` : `Pin #${ann.number} (drag to move)`
+                }
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-white text-[12px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white shadow-lg transition-transform ${
+                  draggingPinId === ann.id
+                    ? 'cursor-grabbing scale-115'
+                    : 'cursor-grab hover:scale-110'
+                } ${isHovered ? 'pin-pulse' : ''}`}
+                style={{
+                  left: `${ann.x * 100}%`,
+                  top: `${ann.y * 100}%`,
+                  backgroundColor: ann.color,
+                  boxShadow: isSelected
+                    ? `0 0 0 3px rgba(255,255,255,0.9), 0 0 0 5px ${ann.color}`
+                    : '0 4px 12px rgba(0, 0, 0, 0.35)',
+                }}
+              >
+                {ann.number}
+              </button>
+            );
           })}
-
-          {/* Live Drag Draft */}
-          {draft && draft.tool === 'box' && (
-            <rect
-              x={Math.min(draft.x1, draft.x2) * 1000}
-              y={Math.min(draft.y1, draft.y2) * 1000}
-              width={Math.abs(draft.x2 - draft.x1) * 1000}
-              height={Math.abs(draft.y2 - draft.y1) * 1000}
-              rx={6}
-              fill={`${activeColor}18`}
-              stroke={activeColor}
-              strokeWidth={2.5}
-              strokeDasharray="6 4"
-              vectorEffect="non-scaling-stroke"
-            />
-          )}
-
-          {draft && draft.tool === 'blur' && (
-            <rect
-              x={Math.min(draft.x1, draft.x2) * 1000}
-              y={Math.min(draft.y1, draft.y2) * 1000}
-              width={Math.abs(draft.x2 - draft.x1) * 1000}
-              height={Math.abs(draft.y2 - draft.y1) * 1000}
-              rx={6}
-              fill="rgba(15, 23, 42, 0.25)"
-              stroke="#94A3B8"
-              strokeWidth={2}
-              strokeDasharray="5 4"
-              vectorEffect="non-scaling-stroke"
-            />
-          )}
-
-          {draft && draft.tool === 'arrow' && (
-            <line
-              x1={draft.x1 * 1000}
-              y1={draft.y1 * 1000}
-              x2={draft.x2 * 1000}
-              y2={draft.y2 * 1000}
-              stroke={activeColor}
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeDasharray="6 4"
-              vectorEffect="non-scaling-stroke"
-            />
-          )}
-        </svg>
-
-        {/* Interactive Box corner badges & clickable areas */}
-        {annotations.map((ann) => {
-          if (ann.kind !== 'box' || typeof ann.pinNumber !== 'number') return null;
-          const isHovered = hoveredId === ann.id;
-          return (
-            <button
-              key={`badge-${ann.id}`}
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSelectChange(ann.id);
-              }}
-              onMouseEnter={() => onHoverChange(ann.id)}
-              onMouseLeave={() => onHoverChange(null)}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-white text-[11px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white shadow-md cursor-pointer transition-transform ${
-                isHovered ? 'pin-pulse scale-110' : ''
-              }`}
-              style={{
-                left: `${ann.x * 100}%`,
-                top: `${ann.y * 100}%`,
-                backgroundColor: ann.color,
-              }}
-            >
-              {ann.pinNumber}
-            </button>
-          );
-        })}
-
-        {/* Draggable Numbered Pins */}
-        {annotations.map((ann) => {
-          if (ann.kind !== 'pin') return null;
-          const isHovered = hoveredId === ann.id;
-          const isSelected = selectedId === ann.id;
-
-          return (
-            <button
-              key={ann.id}
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSelectChange(ann.id);
-                setDraggingPinId(ann.id);
-                stageRef.current?.setPointerCapture(e.pointerId);
-              }}
-              onMouseEnter={() => onHoverChange(ann.id)}
-              onMouseLeave={() => onHoverChange(null)}
-              title={ann.note ? `Pin #${ann.number}: ${ann.note}` : `Pin #${ann.number} (drag to move)`}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-white text-[12px] font-bold tabular-nums flex items-center justify-center ring-2 ring-white shadow-lg transition-transform ${
-                draggingPinId === ann.id ? 'cursor-grabbing scale-115' : 'cursor-grab hover:scale-110'
-              } ${isHovered ? 'pin-pulse' : ''}`}
-              style={{
-                left: `${ann.x * 100}%`,
-                top: `${ann.y * 100}%`,
-                backgroundColor: ann.color,
-                boxShadow: isSelected
-                  ? `0 0 0 3px rgba(255,255,255,0.9), 0 0 0 5px ${ann.color}`
-                  : '0 4px 12px rgba(0, 0, 0, 0.35)',
-              }}
-            >
-              {ann.number}
-            </button>
-          );
-        })}
+        </div>
       </div>
 
-      {/* Subtle bottom-left dimension pill */}
-      <div
-        className="fixed bottom-3 left-3 px-2 py-1 rounded-md text-[11px] font-medium tabular-nums pointer-events-none border"
-        style={{
-          backgroundColor: 'var(--surface-panel)',
-          borderColor: 'var(--border-subtle)',
-          color: 'var(--text-muted)',
-        }}
-      >
-        {doc.width} × {doc.height} px
-        {doc.sourceLabel ? ` · ${doc.sourceLabel}` : ''}
-      </div>
+      {/* Floating Studio Tool Dock with Live Beginner Hint */}
+      <ToolDock
+        activeTool={activeTool}
+        onSelectTool={onSelectTool}
+        activeColor={activeColor}
+        onSelectColor={onSelectColor}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={onUndo}
+        onRedo={onRedo}
+      />
     </div>
   );
 }

@@ -19,42 +19,42 @@ export function EmptyState({
 
   return (
     <div className="flex-1 h-full studio-dot-grid flex items-center justify-center p-8">
-      <div className="w-full max-w-[540px] text-center space-y-6">
-        {/* Crisp Brand Mark */}
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-14 h-14 rounded-2xl bg-[#141724] border border-white/10 shadow-xl flex items-center justify-center relative">
-            <div className="w-8 h-8 rounded-full bg-[#F43F5E] ring-2 ring-white flex items-center justify-center text-white font-bold text-[15px] shadow-md">
+      <div className="w-full max-w-[560px] text-center space-y-7">
+        {/* Crisp Brand Hero */}
+        <div className="flex flex-col items-center gap-3.5">
+          <div className="w-16 h-16 rounded-2xl bg-[#141724] border border-white/10 shadow-xl flex items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-[#F43F5E] ring-2 ring-white flex items-center justify-center text-white font-bold text-[16px] shadow-md">
               1
             </div>
           </div>
-          <div>
+          <div className="space-y-1.5">
             <h1
-              className="text-[20px] font-semibold tracking-tight"
+              className="text-[22px] font-semibold tracking-tight"
               style={{ color: 'var(--text-primary)' }}
             >
-              Drop pins. Copy a structured AI prompt.
+              Annotate a screenshot for AI
             </h1>
-            <p className="text-[13px] mt-1" style={{ color: 'var(--text-secondary)' }}>
-              Capture any screen region, paste a screenshot, or drag a PNG here to start annotating.
+            <p className="text-[13.5px] max-w-[400px] mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Pick a screenshot below, click to drop numbered pins with your notes, and copy a ready-to-paste prompt.
             </p>
           </div>
         </div>
 
-        {/* 3 Clean Action Cards */}
-        <div className="grid grid-cols-3 gap-3">
+        {/* 3 Clear Start Actions */}
+        <div className="grid grid-cols-3 gap-3.5">
           <button
             type="button"
             onClick={onCapture}
-            className="group rounded-xl p-4 border text-left transition-all cursor-pointer hover:border-[#F43F5E]/60"
+            className="group rounded-xl p-4 border text-left transition-all cursor-pointer hover:border-[#F43F5E]/70 hover:-translate-y-0.5 shadow-xs"
             style={{
               backgroundColor: 'var(--surface-panel)',
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="w-8 h-8 rounded-lg bg-[#F43F5E]/12 text-[#F43F5E] flex items-center justify-center mb-3">
-              <Camera className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-lg bg-[#F43F5E]/12 text-[#F43F5E] flex items-center justify-center mb-3">
+              <Camera className="w-4.5 h-4.5" />
             </div>
-            <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+            <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
               Capture Screen
             </div>
             <div className="mt-1.5">
@@ -74,16 +74,16 @@ export function EmptyState({
           <button
             type="button"
             onClick={onPaste}
-            className="group rounded-xl p-4 border text-left transition-all cursor-pointer hover:border-[#6366F1]/60"
+            className="group rounded-xl p-4 border text-left transition-all cursor-pointer hover:border-[#6366F1]/70 hover:-translate-y-0.5 shadow-xs"
             style={{
               backgroundColor: 'var(--surface-panel)',
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="w-8 h-8 rounded-lg bg-[#6366F1]/12 text-[#6366F1] flex items-center justify-center mb-3">
-              <ClipboardPaste className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-lg bg-[#6366F1]/12 text-[#6366F1] flex items-center justify-center mb-3">
+              <ClipboardPaste className="w-4.5 h-4.5" />
             </div>
-            <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+            <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
               Paste Clipboard
             </div>
             <div className="mt-1.5">
@@ -103,30 +103,30 @@ export function EmptyState({
           <button
             type="button"
             onClick={onOpenFilePicker}
-            className="group rounded-xl p-4 border text-left transition-all cursor-pointer hover:border-[#10B981]/60"
+            className="group rounded-xl p-4 border text-left transition-all cursor-pointer hover:border-[#10B981]/70 hover:-translate-y-0.5 shadow-xs"
             style={{
               backgroundColor: 'var(--surface-panel)',
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="w-8 h-8 rounded-lg bg-[#10B981]/12 text-[#10B981] flex items-center justify-center mb-3">
-              <Upload className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-lg bg-[#10B981]/12 text-[#10B981] flex items-center justify-center mb-3">
+              <Upload className="w-4.5 h-4.5" />
             </div>
-            <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Drop Image
+            <div className="text-[13.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Open Image
             </div>
-            <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-              PNG, JPG, WebP
+            <div className="text-[11.5px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+              Or drag &amp; drop PNG
             </div>
           </button>
         </div>
 
-        {/* Instant Interactive Sample Button */}
-        <div className="pt-1">
+        {/* Simple 3-step visual flow hint + Sample button */}
+        <div className="space-y-4 pt-1">
           <button
             type="button"
             onClick={onLoadSample}
-            className="inline-flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/8"
             style={{
               backgroundColor: 'var(--surface-panel)',
               borderColor: 'var(--border-subtle)',
@@ -134,8 +134,19 @@ export function EmptyState({
             }}
           >
             <Sparkles className="w-3.5 h-3.5 text-[#F43F5E]" />
-            <span>Try Sample UI Screenshot</span>
+            <span>Try with a Sample Screenshot</span>
           </button>
+
+          <div
+            className="flex items-center justify-center gap-5 text-[11.5px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <span>1. Pick screenshot</span>
+            <span>·</span>
+            <span>2. Drop numbered pins</span>
+            <span>·</span>
+            <span>3. Copy AI prompt</span>
+          </div>
         </div>
       </div>
     </div>

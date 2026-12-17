@@ -6,7 +6,7 @@ import {
   Copy,
   Download,
   Image as ImageIcon,
-  Sparkles,
+  MapPin,
   Trash2,
 } from 'lucide-react';
 import { getNumberedItems } from '@shared/pins';
@@ -35,8 +35,8 @@ interface PromptSidebarProps {
 }
 
 const FORMAT_OPTIONS: { id: PromptFormat; label: string }[] = [
-  { id: 'agent', label: 'Agent Prompt' },
-  { id: 'bullets', label: 'Bullet List' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'bullets', label: 'Bullets' },
   { id: 'compact', label: 'Compact' },
 ];
 
@@ -60,7 +60,7 @@ export function PromptSidebar({
   onSaveDialog,
   onCopyPromptOnly,
 }: PromptSidebarProps) {
-  const [previewOpen, setPreviewOpen] = useState(true);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [copiedPreview, setCopiedPreview] = useState(false);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
@@ -92,29 +92,23 @@ export function PromptSidebar({
 
   return (
     <aside
-      className="w-[320px] shrink-0 h-full flex flex-col border-l select-none"
+      className="w-[312px] shrink-0 h-full flex flex-col border-l select-none"
       style={{
         backgroundColor: 'var(--surface-panel)',
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Header: Context + Format Selector */}
+      {/* Clean Header */}
       <div
-        className="p-3.5 border-b space-y-2.5 shrink-0"
+        className="px-4 py-3.5 border-b space-y-2.5 shrink-0"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#F43F5E]" />
-            <h2
-              className="text-[12px] font-semibold uppercase tracking-wider"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              AI Prompt Composer
-            </h2>
-          </div>
+          <h2 className="text-[13.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+            Pin Notes
+          </h2>
           <span
-            className="text-[11px] font-medium tabular-nums px-1.5 py-0.5 rounded"
+            className="text-[11px] font-medium tabular-nums px-2 py-0.5 rounded-full"
             style={{
               backgroundColor: 'var(--surface-canvas)',
               color: 'var(--text-muted)',
@@ -124,58 +118,38 @@ export function PromptSidebar({
           </span>
         </div>
 
-        {/* Overall 1-line instruction */}
         <input
           type="text"
           value={instruction}
           onChange={(e) => onInstructionChange(e.target.value)}
-          placeholder="Overall goal (e.g. Polish spacing & hierarchy)…"
-          className="w-full h-8 px-2.5 rounded-md text-[12.5px] border outline-none transition-colors select-text"
+          placeholder="Overall goal (optional)…"
+          className="w-full h-8 px-2.5 rounded-lg text-[12.5px] border outline-none transition-colors select-text"
           style={{
             backgroundColor: 'var(--surface-canvas)',
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-primary)',
           }}
         />
-
-        {/* Format Segmented Control */}
-        <div
-          className="grid grid-cols-3 p-0.5 rounded-md border"
-          style={{
-            backgroundColor: 'var(--surface-canvas)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          {FORMAT_OPTIONS.map((opt) => {
-            const active = format === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onFormatChange(opt.id)}
-                className="h-6 rounded text-[11px] font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--surface-elevated)' : 'transparent',
-                  color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                  boxShadow: active ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* Numbered Pin Notes List */}
-      <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
+      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
         {numberedItems.length === 0 ? (
-          <div className="py-10 px-3 text-center">
-            <p className="text-[12.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Click anywhere on the screenshot to drop Pin #1
+          <div className="py-12 px-4 text-center space-y-2">
+            <div
+              className="w-9 h-9 rounded-full mx-auto flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--surface-canvas)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <MapPin className="w-4 h-4" />
+            </div>
+            <p className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+              No pins yet
             </p>
-            <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Each pin syncs here so you can write quick UI fixes in English or Bahasa Indonesia.
+            <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              Click anywhere on the screenshot to drop Pin #1 and write what you want changed.
             </p>
           </div>
         ) : (
@@ -189,27 +163,21 @@ export function PromptSidebar({
                 onMouseEnter={() => onHoverChange(item.id)}
                 onMouseLeave={() => onHoverChange(null)}
                 onClick={() => onSelectChange(item.id)}
-                className="rounded-lg p-2.5 border transition-colors"
+                className="rounded-xl p-3 border transition-colors"
                 style={{
                   backgroundColor: isHighlighted ? 'var(--surface-hover)' : 'var(--surface-canvas)',
                   borderColor: isHighlighted ? item.color : 'var(--border-subtle)',
                 }}
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <span
                       className="w-5 h-5 rounded-full text-white text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0"
                       style={{ backgroundColor: item.color }}
                     >
                       {item.number}
                     </span>
-                    <span
-                      className="text-[11px] font-medium px-1.5 py-0.5 rounded"
-                      style={{
-                        backgroundColor: 'var(--surface-panel)',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
+                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       {region}
                     </span>
                   </div>
@@ -220,7 +188,7 @@ export function PromptSidebar({
                       onDeleteAnnotation(item.id);
                     }}
                     title="Delete pin"
-                    className="w-6 h-6 rounded flex items-center justify-center opacity-60 hover:opacity-100 hover:text-rose-500 transition-colors cursor-pointer"
+                    className="w-6 h-6 rounded-md flex items-center justify-center opacity-50 hover:opacity-100 hover:text-rose-500 transition-colors cursor-pointer"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -234,8 +202,8 @@ export function PromptSidebar({
                   rows={2}
                   value={item.note}
                   onChange={(e) => onUpdateNote(item.id, e.target.value)}
-                  placeholder={`Describe change for Pin #${item.number}…`}
-                  className="w-full resize-none bg-transparent text-[12.5px] leading-snug outline-none select-text placeholder:opacity-50"
+                  placeholder={`What should change at #${item.number}?`}
+                  className="w-full resize-none bg-transparent text-[13px] leading-snug outline-none select-text placeholder:opacity-45"
                   style={{ color: 'var(--text-primary)' }}
                 />
               </div>
@@ -244,16 +212,16 @@ export function PromptSidebar({
         )}
       </div>
 
-      {/* Collapsible Live Prompt Preview */}
+      {/* Collapsible Prompt Preview + Format Options (tucked away until needed) */}
       <div
         className="border-t shrink-0"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center justify-between px-3.5 py-2">
+        <div className="flex items-center justify-between px-4 py-2.5">
           <button
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
-            className="flex items-center gap-1 text-[11.5px] font-semibold cursor-pointer"
+            className="flex items-center gap-1 text-[12px] font-medium cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
           >
             {previewOpen ? (
@@ -263,11 +231,12 @@ export function PromptSidebar({
             )}
             <span>Prompt Preview</span>
           </button>
+
           <button
             type="button"
             onClick={handleCopyPreview}
             title="Copy prompt text only"
-            className="flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            className="flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded hover:bg-black/5 dark:hover:bg-white/8 cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
           >
             {copiedPreview ? (
@@ -285,9 +254,35 @@ export function PromptSidebar({
         </div>
 
         {previewOpen && (
-          <div className="px-3.5 pb-2.5">
+          <div className="px-4 pb-3 space-y-2">
+            <div
+              className="grid grid-cols-3 p-0.5 rounded-md border"
+              style={{
+                backgroundColor: 'var(--surface-canvas)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              {FORMAT_OPTIONS.map((opt) => {
+                const active = format === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onFormatChange(opt.id)}
+                    className="h-6 rounded text-[11px] font-medium transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--surface-elevated)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <pre
-              className="text-[11px] font-mono leading-relaxed p-2.5 rounded-md border max-h-[124px] overflow-y-auto whitespace-pre-wrap break-words select-text"
+              className="text-[11px] font-mono leading-relaxed p-2.5 rounded-lg border max-h-[120px] overflow-y-auto whitespace-pre-wrap break-words select-text"
               style={{
                 backgroundColor: 'var(--surface-canvas)',
                 borderColor: 'var(--border-subtle)',
@@ -300,23 +295,24 @@ export function PromptSidebar({
         )}
       </div>
 
-      {/* Bottom Sticky Export Actions */}
+      {/* Bottom Sticky Export Footer */}
       <div
-        className="p-3 border-t space-y-2 shrink-0"
+        className="p-3.5 border-t space-y-2 shrink-0"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <button
           type="button"
           disabled={!hasImage || isExporting}
           onClick={onCopyPromptAndSave}
-          className="w-full h-9 px-3 rounded-lg text-[12.5px] font-semibold text-white flex items-center justify-between transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default shadow-xs"
+          title="Saves the annotated PNG to ~/Pictures/PinSnap and copies the structured prompt + file path"
+          className="w-full h-9.5 px-3.5 rounded-lg text-[13px] font-semibold text-white flex items-center justify-between transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default shadow-xs hover:brightness-105"
           style={{
             backgroundColor: 'var(--accent-primary)',
           }}
         >
           <span className="flex items-center gap-1.5">
             <Copy className="w-3.5 h-3.5" />
-            <span>Copy Prompt + Saved Path</span>
+            <span>Copy Prompt for AI</span>
           </span>
           <kbd className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-white/18 text-white/95">
             {isMac ? '⌘↵' : 'Ctrl+↵'}
@@ -328,7 +324,7 @@ export function PromptSidebar({
             type="button"
             disabled={!hasImage || isExporting}
             onClick={onCopyImage}
-            className="h-8 px-2.5 rounded-lg text-[12px] font-medium border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/5"
+            className="h-8 px-2.5 rounded-lg text-[12px] font-medium border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/8"
             style={{
               backgroundColor: 'var(--surface-elevated)',
               borderColor: 'var(--border-subtle)',
@@ -343,7 +339,7 @@ export function PromptSidebar({
             type="button"
             disabled={!hasImage || isExporting}
             onClick={onSaveDialog}
-            className="h-8 px-2.5 rounded-lg text-[12px] font-medium border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/5"
+            className="h-8 px-2.5 rounded-lg text-[12px] font-medium border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/8"
             style={{
               backgroundColor: 'var(--surface-elevated)',
               borderColor: 'var(--border-subtle)',
@@ -351,7 +347,7 @@ export function PromptSidebar({
             }}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Save PNG…</span>
+            <span>Save PNG</span>
           </button>
         </div>
       </div>

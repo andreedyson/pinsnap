@@ -461,19 +461,25 @@ export function App() {
       />
 
       <Toolbar
-        activeTool={activeTool}
-        onSelectTool={setActiveTool}
-        activeColor={activeColor}
-        onSelectColor={setActiveColor}
-        canUndo={history.past.length > 0}
-        canRedo={history.future.length > 0}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
+        hasImage={Boolean(doc)}
+        sourceLabel={doc?.sourceLabel}
+        hasAnnotations={history.present.length > 0}
+        onGoHome={() => {
+          setDoc(null);
+          setHistory(INITIAL_HISTORY);
+          setInstruction('');
+          setSelectedId(null);
+          setHoveredId(null);
+        }}
+        onClearAnnotations={() => {
+          commitAnnotations(() => []);
+          setSelectedId(null);
+          setHoveredId(null);
+        }}
         zoom={zoom}
         onZoomIn={() => setZoom((z) => Math.min(2.5, (z === 'fit' ? 1 : z) + 0.25))}
         onZoomOut={() => setZoom((z) => Math.max(0.25, (z === 'fit' ? 1 : z) - 0.25))}
         onZoomFit={() => setZoom('fit')}
-        hasImage={Boolean(doc)}
         isDark={isDark}
         onToggleTheme={handleToggleTheme}
         onCapture={() => void handleCapture()}
@@ -482,23 +488,54 @@ export function App() {
 
       <main className="flex-1 min-h-0 flex overflow-hidden">
         {doc ? (
-          <AnnotationCanvas
-            doc={doc}
-            annotations={history.present}
-            activeTool={activeTool}
-            activeColor={activeColor}
-            zoom={zoom}
-            hoveredId={hoveredId}
-            selectedId={selectedId}
-            onHoverChange={setHoveredId}
-            onSelectChange={setSelectedId}
-            onAddPin={handleAddPin}
-            onMovePin={handleMovePin}
-            onAddBox={handleAddBox}
-            onAddArrow={handleAddArrow}
-            onAddBlur={handleAddBlur}
-            onDeleteAnnotation={handleDeleteAnnotation}
-          />
+          <>
+            <AnnotationCanvas
+              doc={doc}
+              annotations={history.present}
+              activeTool={activeTool}
+              onSelectTool={setActiveTool}
+              activeColor={activeColor}
+              onSelectColor={setActiveColor}
+              canUndo={history.past.length > 0}
+              canRedo={history.future.length > 0}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              zoom={zoom}
+              hoveredId={hoveredId}
+              selectedId={selectedId}
+              onHoverChange={setHoveredId}
+              onSelectChange={setSelectedId}
+              onAddPin={handleAddPin}
+              onMovePin={handleMovePin}
+              onAddBox={handleAddBox}
+              onAddArrow={handleAddArrow}
+              onAddBlur={handleAddBlur}
+              onDeleteAnnotation={handleDeleteAnnotation}
+            />
+
+            <PromptSidebar
+              annotations={history.present}
+              instruction={instruction}
+              onInstructionChange={setInstruction}
+              format={promptFormat}
+              onFormatChange={setPromptFormat}
+              hoveredId={hoveredId}
+              selectedId={selectedId}
+              focusRequestId={focusRequestId}
+              onHoverChange={setHoveredId}
+              onSelectChange={setSelectedId}
+              onUpdateNote={handleUpdateNote}
+              onDeleteAnnotation={handleDeleteAnnotation}
+              hasImage={Boolean(doc)}
+              isExporting={isExporting}
+              onCopyImage={() => void handleCopyImage()}
+              onCopyPromptAndSave={() => void handleCopyPromptAndSave()}
+              onSaveDialog={() => void handleSaveDialog()}
+              onCopyPromptOnly={(text) => {
+                void window.pinsnap?.copyText(text);
+              }}
+            />
+          </>
         ) : (
           <EmptyState
             hotkeyLabel={hotkeyLabel}
@@ -507,33 +544,10 @@ export function App() {
             onOpenFilePicker={() => fileInputRef.current?.click()}
             onLoadSample={() => {
               loadNewDocument(createSampleUiScreenshot());
-              flashStatus('Sample UI loaded — click anywhere to drop Pin #1');
+              flashStatus('Sample loaded — click anywhere to drop Pin #1');
             }}
           />
         )}
-
-        <PromptSidebar
-          annotations={history.present}
-          instruction={instruction}
-          onInstructionChange={setInstruction}
-          format={promptFormat}
-          onFormatChange={setPromptFormat}
-          hoveredId={hoveredId}
-          selectedId={selectedId}
-          focusRequestId={focusRequestId}
-          onHoverChange={setHoveredId}
-          onSelectChange={setSelectedId}
-          onUpdateNote={handleUpdateNote}
-          onDeleteAnnotation={handleDeleteAnnotation}
-          hasImage={Boolean(doc)}
-          isExporting={isExporting}
-          onCopyImage={() => void handleCopyImage()}
-          onCopyPromptAndSave={() => void handleCopyPromptAndSave()}
-          onSaveDialog={() => void handleSaveDialog()}
-          onCopyPromptOnly={(text) => {
-            void window.pinsnap?.copyText(text);
-          }}
-        />
       </main>
 
       {/* Drag & drop overlay */}
