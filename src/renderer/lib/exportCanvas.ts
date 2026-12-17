@@ -114,15 +114,17 @@ export async function renderAnnotatedPng(
       ctx.arcTo(sx, sy, sx + sw, sy, r);
       ctx.closePath();
     }
-    ctx.fillStyle = 'rgba(8, 10, 16, 0.58)';
+    ctx.fillStyle = 'rgba(4, 6, 12, 0.74)';
     ctx.fill('evenodd');
 
-    // Crisp subtle white rim around each illuminated spotlight area
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = Math.max(2, 1.5 * scale);
+    // Subtle lift + crisp bright rim around each illuminated spotlight area so it pops on dark & light UIs
     for (const sp of spotlights) {
       if (sp.kind !== 'spotlight') continue;
       drawRoundedRect(ctx, sp.x * width, sp.y * height, sp.width * width, sp.height * height, 8 * scale);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.lineWidth = Math.max(2.5, 2 * scale);
       ctx.stroke();
     }
     ctx.restore();

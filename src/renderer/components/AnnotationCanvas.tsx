@@ -416,7 +416,7 @@ export function AnnotationCanvas({
                 y={0}
                 width={displayW}
                 height={displayH}
-                fill="rgba(8, 10, 16, 0.58)"
+                fill="rgba(4, 6, 12, 0.74)"
                 mask="url(#pinsnap-spotlight-mask)"
               />
             </svg>
@@ -446,9 +446,10 @@ export function AnnotationCanvas({
                     top: `${ann.y * 100}%`,
                     width: `${ann.width * 100}%`,
                     height: `${ann.height * 100}%`,
+                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
                     boxShadow: isSelected
-                      ? '0 0 0 2px #F43F5E'
-                      : '0 0 0 1.5px rgba(255, 255, 255, 0.55)',
+                      ? '0 0 0 2.5px #F43F5E, 0 8px 28px rgba(0, 0, 0, 0.55)'
+                      : '0 0 0 2px rgba(255, 255, 255, 0.88), 0 8px 28px rgba(0, 0, 0, 0.55)',
                   }}
                 />
               );
