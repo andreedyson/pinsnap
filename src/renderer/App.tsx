@@ -536,7 +536,7 @@ export function App() {
         return;
       }
 
-      if (isTyping) return;
+      if (isTyping || settingsOpen) return;
 
       if (e.key === '1') setActiveTool('pin');
       else if (e.key === '2') setActiveTool('box');
@@ -550,6 +550,8 @@ export function App() {
         e.preventDefault();
         commitAnnotations((prev) => deleteAnnotation(prev, selectedId));
         setSelectedId(null);
+        setHoveredId((prev) => (prev === selectedId ? null : prev));
+        setFocusRequestId((prev) => (prev === selectedId ? null : prev));
       }
     };
 
@@ -562,6 +564,7 @@ export function App() {
     handleUndo,
     handleRedo,
     selectedId,
+    settingsOpen,
     commitAnnotations,
   ]);
 
@@ -858,10 +861,19 @@ export function App() {
     }));
   };
 
+  const handleSelectTool = useCallback((tool: ToolType) => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
+      el.blur();
+    }
+    setActiveTool(tool);
+  }, []);
+
   const handleDeleteAnnotation = (id: string) => {
     commitAnnotations((prev) => deleteAnnotation(prev, id));
     if (selectedId === id) setSelectedId(null);
     if (hoveredId === id) setHoveredId(null);
+    if (focusRequestId === id) setFocusRequestId(null);
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -972,7 +984,7 @@ export function App() {
               doc={doc}
               annotations={annotations}
               activeTool={activeTool}
-              onSelectTool={setActiveTool}
+              onSelectTool={handleSelectTool}
               activeColor={activeColor}
               onSelectColor={setActiveColor}
               canUndo={history.past.length > 0}

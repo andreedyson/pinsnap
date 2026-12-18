@@ -1,4 +1,5 @@
 import type { CropRect } from './crop';
+import type { Annotation } from './types';
 
 export type ResizeHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 export type RectDragMode = ResizeHandle | 'move';
@@ -50,4 +51,79 @@ export function dragArrow(a: ArrowLine, mode: ArrowDragMode, dx: number, dy: num
   return mode === 'start'
     ? { ...a, x1: clamp(a.x1 + dx, 0, 1), y1: clamp(a.y1 + dy, 0, 1) }
     : { ...a, x2: clamp(a.x2 + dx, 0, 1), y2: clamp(a.y2 + dy, 0, 1) };
+}
+
+function pointToSegmentDistPx(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  const t = clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0, 1);
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function pointInRect(px: number, py: number, rect: CropRect): boolean {
+  return (
+    px >= rect.x &&
+    px <= rect.x + rect.width &&
+    py >= rect.y &&
+    py <= rect.y + rect.height
+  );
+}
+
+/**
+ * Returns the topmost shape annotation (arrow, box, blur, spotlight) at a normalized point.
+ * Matches the canvas paint order (boxes/arrows above blurs above spotlights).
+ */
+export function hitTestShape(
+  annotations: Annotation[],
+  point: { x: number; y: number },
+  stage: { width: number; height: number },
+  arrowTolerancePx = 10,
+): string | null {
+  const px = point.x * stage.width;
+  const py = point.y * stage.height;
+
+  // Top layer: arrows and boxes in reverse paint order
+  for (let i = annotations.length - 1; i >= 0; i -= 1) {
+    const ann = annotations[i];
+    if (ann.kind === 'arrow') {
+      const dist = pointToSegmentDistPx(
+        px,
+        py,
+        ann.x1 * stage.width,
+        ann.y1 * stage.height,
+        ann.x2 * stage.width,
+        ann.y2 * stage.height,
+      );
+      if (dist <= arrowTolerancePx) return ann.id;
+    } else if (ann.kind === 'box') {
+      if (pointInRect(point.x, point.y, ann)) return ann.id;
+    }
+  }
+
+  // Middle layer: blur / redaction rects
+  for (let i = annotations.length - 1; i >= 0; i -= 1) {
+    const ann = annotations[i];
+    if (ann.kind === 'blur' && pointInRect(point.x, point.y, ann)) {
+      return ann.id;
+    }
+  }
+
+  // Bottom layer: spotlight rects
+  for (let i = annotations.length - 1; i >= 0; i -= 1) {
+    const ann = annotations[i];
+    if (ann.kind === 'spotlight' && pointInRect(point.x, point.y, ann)) {
+      return ann.id;
+    }
+  }
+
+  return null;
 }

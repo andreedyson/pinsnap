@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dragArrow, dragRect, MIN_REGION_SIZE } from '../src/shared/rects';
+import { dragArrow, dragRect, hitTestShape, MIN_REGION_SIZE } from '../src/shared/rects';
+import type { Annotation } from '../src/shared/types';
 
 const rect = { x: 0.2, y: 0.2, width: 0.4, height: 0.4 };
 
@@ -51,5 +52,33 @@ describe('dragArrow', () => {
     expect(a.y1).toBeCloseTo(0);
     expect(a.x2 - a.x1).toBeCloseTo(0.4);
     expect(a.y2 - a.y1).toBeCloseTo(0.2);
+  });
+});
+
+describe('hitTestShape', () => {
+  const stage = { width: 1000, height: 1000 };
+  const annotations: Annotation[] = [
+    { id: 'spot-1', kind: 'spotlight', x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+    { id: 'blur-1', kind: 'blur', x: 0.15, y: 0.15, width: 0.3, height: 0.3 },
+    { id: 'box-1', kind: 'box', x: 0.2, y: 0.2, width: 0.2, height: 0.2, color: '#F43F5E' },
+    { id: 'arrow-1', kind: 'arrow', x1: 0.7, y1: 0.2, x2: 0.9, y2: 0.4, color: '#6366F1' },
+  ];
+
+  it('selects an arrow when clicking near its shaft', () => {
+    expect(hitTestShape(annotations, { x: 0.8, y: 0.3 }, stage)).toBe('arrow-1');
+    // Within 10px tolerance perpendicular to shaft
+    expect(hitTestShape(annotations, { x: 0.8, y: 0.305 }, stage)).toBe('arrow-1');
+    // Outside tolerance
+    expect(hitTestShape(annotations, { x: 0.8, y: 0.35 }, stage)).toBeNull();
+  });
+
+  it('respects paint order: box > blur > spotlight', () => {
+    expect(hitTestShape(annotations, { x: 0.25, y: 0.25 }, stage)).toBe('box-1');
+    expect(hitTestShape(annotations, { x: 0.17, y: 0.17 }, stage)).toBe('blur-1');
+    expect(hitTestShape(annotations, { x: 0.12, y: 0.12 }, stage)).toBe('spot-1');
+  });
+
+  it('returns null on empty canvas', () => {
+    expect(hitTestShape(annotations, { x: 0.02, y: 0.02 }, stage)).toBeNull();
   });
 });

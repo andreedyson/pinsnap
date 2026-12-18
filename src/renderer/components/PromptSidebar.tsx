@@ -63,6 +63,7 @@ export function PromptSidebar({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [copiedPreview, setCopiedPreview] = useState(false);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const dirtyInFocusRef = useRef(false);
 
   const numberedItems = getNumberedItems(annotations);
   const isMac = window.pinsnap?.platform === 'darwin';
@@ -122,6 +123,12 @@ export function PromptSidebar({
           type="text"
           value={instruction}
           onChange={(e) => onInstructionChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
           placeholder="Overall goal (optional)…"
           className="w-full h-8 px-2.5 rounded-lg text-[12.5px] border outline-none transition-colors select-text"
           style={{
@@ -223,7 +230,34 @@ export function PromptSidebar({
                   }}
                   rows={2}
                   value={item.note}
-                  onChange={(e) => onUpdateNote(item.id, e.target.value)}
+                  onFocus={() => {
+                    dirtyInFocusRef.current = false;
+                    onSelectChange(item.id);
+                  }}
+                  onChange={(e) => {
+                    dirtyInFocusRef.current = true;
+                    onUpdateNote(item.id, e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                      return;
+                    }
+                    if (
+                      (e.key === 'Backspace' || e.key === 'Delete') &&
+                      !e.repeat &&
+                      !e.metaKey &&
+                      !e.ctrlKey &&
+                      !e.altKey &&
+                      e.currentTarget.value === '' &&
+                      (e.key === 'Delete' || !dirtyInFocusRef.current)
+                    ) {
+                      e.preventDefault();
+                      onDeleteAnnotation(item.id);
+                    }
+                  }}
                   placeholder={`What should change at #${item.number}?`}
                   className="w-full resize-none bg-transparent text-[13px] leading-snug outline-none select-text placeholder:opacity-45"
                   style={{ color: 'var(--text-primary)' }}

@@ -6,6 +6,7 @@ import { getExportScale, getTextFontSize, getTextPaint, TEXT_LAYOUT } from '@sha
 import {
   dragArrow,
   dragRect,
+  hitTestShape,
   type ArrowDragMode,
   type ArrowLine,
   type RectDragMode,
@@ -77,6 +78,16 @@ interface ShapeDrag {
 
 /** Pointer travel, in pixels, before a press counts as a drag */
 const DRAG_THRESHOLD = 3;
+
+function blurActiveInput() {
+  const el = document.activeElement as HTMLElement | null;
+  if (
+    el &&
+    (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+  ) {
+    el.blur();
+  }
+}
 
 const RESIZE_CURSOR: Record<ResizeHandle, string> = {
   n: 'ns-resize',
@@ -225,15 +236,23 @@ export function AnnotationCanvas({
     }
   }, [activeTool]);
 
-  // Enter to apply crop, Escape to cancel crop
+  // Enter to apply crop, Escape / Delete / Backspace to cancel crop
   useEffect(() => {
     if (!pendingCrop) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+      if (e.key === 'Enter' && !isTyping) {
         e.preventDefault();
         onApplyCrop(pendingCrop);
         setPendingCrop(null);
-      } else if (e.key === 'Escape') {
+      } else if (
+        e.key === 'Escape' ||
+        ((e.key === 'Backspace' || e.key === 'Delete') && !isTyping)
+      ) {
         e.preventDefault();
         setPendingCrop(null);
       }
@@ -294,6 +313,7 @@ export function AnnotationCanvas({
   ) => {
     e.stopPropagation();
     if (e.button !== 0) return;
+    blurActiveInput();
     const pt = getNormalizedPoint(e.clientX, e.clientY);
     dragMovedRef.current = false;
     setShapeDrag({ id, startX: pt.x, startY: pt.y, ...drag });
@@ -355,6 +375,7 @@ export function AnnotationCanvas({
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if (draggingPinId) return;
+    blurActiveInput();
 
     const pt = getNormalizedPoint(e.clientX, e.clientY);
 
@@ -454,6 +475,14 @@ export function AnnotationCanvas({
     if (draft.tool === 'arrow') {
       if (dist > 0.015) {
         onAddArrow({ x1: draft.x1, y1: draft.y1, x2: draft.x2, y2: draft.y2 });
+      } else {
+        onSelectChange(
+          hitTestShape(
+            annotations,
+            { x: draft.x1, y: draft.y1 },
+            { width: displayW, height: displayH },
+          ),
+        );
       }
     } else if (width > 0.012 && height > 0.012) {
       if (draft.tool === 'box') {
@@ -465,6 +494,14 @@ export function AnnotationCanvas({
       } else if (draft.tool === 'crop') {
         setPendingCrop({ x, y, width, height });
       }
+    } else if (draft.tool !== 'crop') {
+      onSelectChange(
+        hitTestShape(
+          annotations,
+          { x: draft.x1, y: draft.y1 },
+          { width: displayW, height: displayH },
+        ),
+      );
     }
     setDraft(null);
   };
@@ -931,6 +968,7 @@ export function AnnotationCanvas({
                 type="button"
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  blurActiveInput();
                   onSelectChange(ann.id);
                 }}
                 onMouseEnter={() => onHoverChange(ann.id)}
@@ -971,6 +1009,7 @@ export function AnnotationCanvas({
                   e.stopPropagation();
                   onSelectChange(ann.id);
                   if (!isEditing) {
+                    blurActiveInput();
                     const pt = getNormalizedPoint(e.clientX, e.clientY);
                     grabOffsetRef.current = { x: ann.x - pt.x, y: ann.y - pt.y };
                     startPointDrag(e, ann.id);
@@ -1092,6 +1131,7 @@ export function AnnotationCanvas({
                 type="button"
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  blurActiveInput();
                   onSelectChange(ann.id);
                   grabOffsetRef.current = { x: 0, y: 0 };
                   startPointDrag(e, ann.id);
