@@ -32,14 +32,50 @@ export async function burnRedactions(
   canvas.height = img.naturalHeight || doc.height;
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = REDACTION_COLOR;
+
   for (const r of redactions) {
-    // Whole pixels, rounded outwards: a partly covered edge pixel would leak its original colour.
+    // Whole pixels, rounded outwards so edge pixels don't leak.
     const x = Math.floor(r.x * canvas.width);
     const y = Math.floor(r.y * canvas.height);
     const right = Math.ceil((r.x + r.width) * canvas.width);
     const bottom = Math.ceil((r.y + r.height) * canvas.height);
-    ctx.fillRect(x, y, right - x, bottom - y);
+    const rw = Math.max(1, right - x);
+    const rh = Math.max(1, bottom - y);
+    const style = r.style ?? 'solid';
+
+    if (style === 'solid') {
+      ctx.fillStyle = r.color ?? REDACTION_COLOR;
+      ctx.fillRect(x, y, rw, rh);
+      continue;
+    }
+
+    // Offscreen downscale/upscale for pixelation or blur (reliable across WKWebView & Chromium)
+    const block = style === 'pixel'
+      ? Math.max(8, Math.round(Math.min(canvas.width, canvas.height) * 0.014))
+      : Math.max(12, Math.round(Math.min(canvas.width, canvas.height) * 0.02));
+    const smallW = Math.max(2, Math.round(rw / block));
+    const smallH = Math.max(2, Math.round(rh / block));
+    const tmp = document.createElement('canvas');
+    tmp.width = smallW;
+    tmp.height = smallH;
+    const tctx = tmp.getContext('2d')!;
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'medium';
+    tctx.drawImage(canvas, x, y, rw, rh, 0, 0, smallW, smallH);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, rw, rh);
+    ctx.clip();
+    if (style === 'pixel') {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(tmp, 0, 0, smallW, smallH, x, y, rw, rh);
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(tmp, 0, 0, smallW, smallH, x, y, rw, rh);
+    }
+    ctx.restore();
   }
   return {
     ...doc,

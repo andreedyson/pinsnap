@@ -19,6 +19,26 @@ export const ACCENT_COLORS: { id: AccentColor; name: string }[] = [
   { id: '#10B981', name: 'Emerald' },
 ];
 
+export type StrokeSize = 's' | 'm' | 'l';
+export type BoxFill = 'tint' | 'none';
+export type RedactStyle = 'solid' | 'blur' | 'pixel';
+export type RedactColor = '#1E293B' | '#09090B' | '#F8FAFC' | '#F43F5E';
+
+export const REDACT_COLORS: { id: RedactColor; name: string }[] = [
+  { id: '#1E293B', name: 'Slate' },
+  { id: '#09090B', name: 'Black' },
+  { id: '#F8FAFC', name: 'White' },
+  { id: '#F43F5E', name: 'Coral' },
+];
+
+export type SpotlightDim = 'light' | 'medium' | 'heavy';
+
+export const SPOTLIGHT_DIM_ALPHA: Record<SpotlightDim, number> = {
+  light: 0.48,
+  medium: 0.74,
+  heavy: 0.88,
+};
+
 export type PromptFormat = 'agent' | 'bullets' | 'compact';
 
 export interface PinAnnotation {
@@ -41,6 +61,10 @@ export interface BoxAnnotation {
   width: number;
   height: number;
   color: AccentColor;
+  /** Default: m */
+  stroke?: StrokeSize;
+  /** Default: tint */
+  fill?: BoxFill;
   /** Optional linked pin number */
   pinNumber?: number;
   note?: string;
@@ -55,6 +79,10 @@ export interface ArrowAnnotation {
   x2: number;
   y2: number;
   color: AccentColor;
+  /** Default: m */
+  stroke?: StrokeSize;
+  /** Default: false (solid) */
+  dashed?: boolean;
 }
 
 export interface BlurAnnotation {
@@ -65,6 +93,10 @@ export interface BlurAnnotation {
   y: number;
   width: number;
   height: number;
+  /** Default: solid */
+  style?: RedactStyle;
+  /** Fill color when style is solid (default: #1E293B) */
+  color?: RedactColor;
   /** Added by the automatic secret check */
   auto?: boolean;
 }
@@ -77,6 +109,10 @@ export interface SpotlightAnnotation {
   y: number;
   width: number;
   height: number;
+  /** Default: medium */
+  dim?: SpotlightDim;
+  /** Default: true */
+  border?: boolean;
 }
 
 export type TextLook = 'filled' | 'light' | 'plain';

@@ -12,16 +12,63 @@ import {
   type RectDragMode,
   type ResizeHandle,
 } from '@shared/rects';
-import type {
-  AccentColor,
-  Annotation,
-  ImageDocument,
-  TextStyle,
-  ToolType,
+import {
+  SPOTLIGHT_DIM_ALPHA,
+  type AccentColor,
+  type Annotation,
+  type ImageDocument,
+  type StrokeSize,
+  type TextStyle,
+  type ToolType,
 } from '@shared/types';
 import { REDACTION_COLOR } from '../lib/imageTransforms';
+import { AnnotationStyleBar } from './AnnotationStyleBar';
 import { TextStyleBar } from './TextStyleBar';
 import { ToolDock } from './ToolDock';
+
+const BOX_STROKE_PX: Record<StrokeSize, number> = { s: 1.8, m: 2.6, l: 4 };
+const ARROW_STROKE_PX: Record<StrokeSize, number> = { s: 2.2, m: 3.2, l: 4.8 };
+
+function PixelRedactPreview({
+  source,
+  x,
+  y,
+  width,
+  height,
+}: {
+  source: HTMLCanvasElement | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const out = canvasRef.current;
+    if (!out || !source) return;
+    const sx = Math.floor(x * source.width);
+    const sy = Math.floor(y * source.height);
+    const sw = Math.max(1, Math.ceil((x + width) * source.width) - sx);
+    const sh = Math.max(1, Math.ceil((y + height) * source.height) - sy);
+    const block = Math.max(8, Math.round(Math.min(source.width, source.height) * 0.014));
+    const smallW = Math.max(2, Math.round(sw / block));
+    const smallH = Math.max(2, Math.round(sh / block));
+    out.width = smallW;
+    out.height = smallH;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, smallW, smallH);
+  }, [source, x, y, width, height]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="w-full h-full block pointer-events-none"
+      style={{ imageRendering: 'pixelated' }}
+    />
+  );
+}
 
 interface AnnotationCanvasProps {
   doc: ImageDocument;
@@ -50,6 +97,7 @@ interface AnnotationCanvasProps {
   onAddText: (x: number, y: number) => string;
   onUpdateText: (id: string, text: string) => void;
   onStyleText: (id: string, patch: Partial<TextStyle>) => void;
+  onStyleAnnotation: (id: string, patch: Record<string, unknown>) => void;
   /** Removes a label that was left empty */
   onDropEmptyText: (id: string) => void;
   onPickColorHex: (hex: string) => void;
@@ -175,6 +223,7 @@ export function AnnotationCanvas({
   onAddText,
   onUpdateText,
   onStyleText,
+  onStyleAnnotation,
   onDropEmptyText,
   onPickColorHex,
   onApplyCrop,
@@ -196,7 +245,9 @@ export function AnnotationCanvas({
   const openedTextRef = useRef(false);
   const [hoverColor, setHoverColor] = useState<{ hex: string; x: number; y: number } | null>(null);
 
-  // Cache an offscreen 1:1 canvas whenever doc changes for 0ms Eyedropper sampling
+  const [samplerReady, setSamplerReady] = useState(0);
+
+  // Cache an offscreen 1:1 canvas whenever doc changes for 0ms Eyedropper & Pixel Redact sampling
   useEffect(() => {
     const img = new Image();
     img.onload = () => {
@@ -207,6 +258,7 @@ export function AnnotationCanvas({
       if (ctx) {
         ctx.drawImage(img, 0, 0, c.width, c.height);
         samplerCanvasRef.current = c;
+        setSamplerReady((n) => n + 1);
       }
     };
     img.src = doc.dataUrl;
@@ -511,7 +563,13 @@ export function AnnotationCanvas({
     (getTextFontSize(doc.width, doc.height, size) * displayW) /
     (doc.width * getExportScale(doc.width, doc.height));
 
-  const selectedLabel = annotations.find((a) => a.id === selectedId && a.kind === 'text');
+  const selectedAnnotation = annotations.find((a) => a.id === selectedId) ?? null;
+  const selectedLabel = selectedAnnotation?.kind === 'text' ? selectedAnnotation : undefined;
+  const spotlights = annotations.filter((a) => a.kind === 'spotlight');
+  const spotlightAlpha =
+    spotlights.length > 0 && spotlights[spotlights.length - 1].kind === 'spotlight'
+      ? SPOTLIGHT_DIM_ALPHA[spotlights[spotlights.length - 1].dim ?? 'medium']
+      : SPOTLIGHT_DIM_ALPHA.medium;
 
   const cursorClass =
     activeTool === 'blur'
@@ -680,7 +738,7 @@ export function AnnotationCanvas({
                 y={0}
                 width={displayW}
                 height={displayH}
-                fill="rgba(4, 6, 12, 0.74)"
+                fill={`rgba(4, 6, 12, ${spotlightAlpha})`}
                 mask="url(#pinsnap-spotlight-mask)"
               />
               {draft && draft.tool === 'spotlight' && (
@@ -736,10 +794,13 @@ export function AnnotationCanvas({
                     top: `${ann.y * 100}%`,
                     width: `${ann.width * 100}%`,
                     height: `${ann.height * 100}%`,
-                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                    backgroundColor:
+                      ann.border === false ? 'transparent' : 'rgba(255, 255, 255, 0.05)',
                     boxShadow: isSelected
                       ? '0 0 0 2.5px #F43F5E, 0 8px 28px rgba(0, 0, 0, 0.55)'
-                      : '0 0 0 2px rgba(255, 255, 255, 0.88), 0 8px 28px rgba(0, 0, 0, 0.55)',
+                      : ann.border === false
+                        ? 'none'
+                        : '0 0 0 2px rgba(255, 255, 255, 0.88), 0 8px 28px rgba(0, 0, 0, 0.55)',
                   }}
                 >
                   <ResizeHandles
@@ -756,6 +817,8 @@ export function AnnotationCanvas({
             .map((ann) => {
               if (ann.kind !== 'blur') return null;
               const isSelected = selectedId === ann.id;
+              const style = ann.style ?? 'solid';
+              const solidColor = ann.color ?? REDACTION_COLOR;
               return (
                 <div
                   key={ann.id}
@@ -765,19 +828,35 @@ export function AnnotationCanvas({
                     onDeleteAnnotation(ann.id);
                   }}
                   title="Redacted area (drag to move, double-click or Delete to remove)"
-                  className="absolute transition-shadow cursor-move"
+                  className="absolute transition-shadow cursor-move overflow-visible"
                   style={{
                     left: `${ann.x * 100}%`,
                     top: `${ann.y * 100}%`,
                     width: `${ann.width * 100}%`,
                     height: `${ann.height * 100}%`,
-                    // Same flat fill as the export, so the preview never shows more than it should
-                    backgroundColor: REDACTION_COLOR,
+                    backgroundColor:
+                      style === 'solid'
+                        ? solidColor
+                        : style === 'blur'
+                          ? 'rgba(15, 23, 42, 0.16)'
+                          : 'transparent',
+                    backdropFilter: style === 'blur' ? 'blur(12px)' : undefined,
+                    WebkitBackdropFilter: style === 'blur' ? 'blur(12px)' : undefined,
                     boxShadow: isSelected
                       ? '0 0 0 2px #F43F5E'
                       : 'inset 0 0 0 1px rgba(255,255,255,0.28)',
                   }}
                 >
+                  {style === 'pixel' && (
+                    <PixelRedactPreview
+                      key={samplerReady}
+                      source={samplerCanvasRef.current}
+                      x={ann.x}
+                      y={ann.y}
+                      width={ann.width}
+                      height={ann.height}
+                    />
+                  )}
                   <ResizeHandles
                     showCorners={isSelected}
                     onStart={(e, mode) => startRectDrag(e, ann, mode)}
@@ -794,6 +873,7 @@ export function AnnotationCanvas({
             {annotations.map((ann) => {
               if (ann.kind === 'box') {
                 const isHighlighted = hoveredId === ann.id || selectedId === ann.id;
+                const baseStroke = BOX_STROKE_PX[ann.stroke ?? 'm'];
                 return (
                   <rect
                     key={ann.id}
@@ -802,9 +882,9 @@ export function AnnotationCanvas({
                     width={ann.width * displayW}
                     height={ann.height * displayH}
                     rx={6}
-                    fill={`${ann.color}1C`}
+                    fill={(ann.fill ?? 'tint') === 'tint' ? `${ann.color}1C` : 'none'}
                     stroke={ann.color}
-                    strokeWidth={isHighlighted ? 3.5 : 2.5}
+                    strokeWidth={isHighlighted ? baseStroke + 0.9 : baseStroke}
                   />
                 );
               }
@@ -814,13 +894,15 @@ export function AnnotationCanvas({
                 const x2 = ann.x2 * displayW;
                 const y2 = ann.y2 * displayH;
                 const angle = Math.atan2(y2 - y1, x2 - x1);
-                const head = 15;
+                const strokePx = ARROW_STROKE_PX[ann.stroke ?? 'm'];
+                const head = 13 + strokePx * 0.9;
                 const lineEndX = x2 - Math.cos(angle) * (head * 0.6);
                 const lineEndY = y2 - Math.sin(angle) * (head * 0.6);
                 const ax1 = x2 - head * Math.cos(angle - Math.PI / 6);
                 const ay1 = y2 - head * Math.sin(angle - Math.PI / 6);
                 const ax2 = x2 - head * Math.cos(angle + Math.PI / 6);
                 const ay2 = y2 - head * Math.sin(angle + Math.PI / 6);
+                const dash = ann.dashed ? `${strokePx * 2.6} ${strokePx * 1.9}` : undefined;
 
                 return (
                   <g key={ann.id}>
@@ -830,8 +912,9 @@ export function AnnotationCanvas({
                       x2={lineEndX}
                       y2={lineEndY}
                       stroke="#FFFFFF"
-                      strokeWidth={6}
+                      strokeWidth={strokePx + 2.8}
                       strokeLinecap="round"
+                      strokeDasharray={dash}
                       opacity={0.92}
                     />
                     <line
@@ -840,8 +923,9 @@ export function AnnotationCanvas({
                       x2={lineEndX}
                       y2={lineEndY}
                       stroke={ann.color}
-                      strokeWidth={3.2}
+                      strokeWidth={strokePx}
                       strokeLinecap="round"
+                      strokeDasharray={dash}
                     />
                     <polygon
                       points={`${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}`}
@@ -1101,6 +1185,46 @@ export function AnnotationCanvas({
               />
             </div>
           )}
+
+          {/* Style controls for the selected Box, Arrow, Redact, Spotlight, or Pin */}
+          {selectedAnnotation &&
+            selectedAnnotation.kind !== 'text' &&
+            !shapeDrag &&
+            !draggingPinId &&
+            (() => {
+              let cx: number;
+              let topY: number;
+              let bottomY: number;
+              if (selectedAnnotation.kind === 'arrow') {
+                cx = ((selectedAnnotation.x1 + selectedAnnotation.x2) / 2) * displayW;
+                topY = Math.min(selectedAnnotation.y1, selectedAnnotation.y2) * displayH;
+                bottomY = Math.max(selectedAnnotation.y1, selectedAnnotation.y2) * displayH;
+              } else if (selectedAnnotation.kind === 'pin') {
+                cx = selectedAnnotation.x * displayW;
+                topY = selectedAnnotation.y * displayH - 18;
+                bottomY = selectedAnnotation.y * displayH + 18;
+              } else {
+                cx = (selectedAnnotation.x + selectedAnnotation.width / 2) * displayW;
+                topY = selectedAnnotation.y * displayH;
+                bottomY = (selectedAnnotation.y + selectedAnnotation.height) * displayH;
+              }
+              const halfW = Math.min(185, displayW / 2);
+              const left = Math.max(halfW, Math.min(displayW - halfW, cx));
+              const above = topY - 48;
+              const top = above >= 4 ? above : Math.min(displayH - 44, bottomY + 12);
+              return (
+                <div
+                  className="absolute z-30 -translate-x-1/2"
+                  style={{ left, top }}
+                >
+                  <AnnotationStyleBar
+                    annotation={selectedAnnotation}
+                    onChange={(patch) => onStyleAnnotation(selectedAnnotation.id, patch)}
+                    onDelete={() => onDeleteAnnotation(selectedAnnotation.id)}
+                  />
+                </div>
+              );
+            })()}
 
           {/* Live Eyedropper Swatch Pill */}
           {activeTool === 'eyedropper' && hoverColor && (

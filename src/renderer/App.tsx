@@ -21,10 +21,15 @@ import type {
   Annotation,
   AppSettings,
   BlurAnnotation,
+  BoxFill,
   EditorPayload,
   HistoryItem,
   ImageDocument,
   PromptFormat,
+  RedactColor,
+  RedactStyle,
+  SpotlightDim,
+  StrokeSize,
   TextStyle,
   ToolType,
 } from '@shared/types';
@@ -85,10 +90,26 @@ export function App() {
   const annotations = history.present.annotations;
   const [activeTool, setActiveTool] = useState<ToolType>('pin');
   const [activeColor, setActiveColor] = useState<AccentColor>('#F43F5E');
-  /** Look and size of the last styled label, reused for the next one */
+  /** Last-used styles per tool, reused for the next annotation */
   const [textStyle, setTextStyle] = useState<Pick<TextStyle, 'look' | 'size'>>({
     look: 'filled',
     size: 'm',
+  });
+  const [boxStyle, setBoxStyle] = useState<{ stroke: StrokeSize; fill: BoxFill }>({
+    stroke: 'm',
+    fill: 'tint',
+  });
+  const [arrowStyle, setArrowStyle] = useState<{ stroke: StrokeSize; dashed: boolean }>({
+    stroke: 'm',
+    dashed: false,
+  });
+  const [redactStyle, setRedactStyle] = useState<{ style: RedactStyle; color: RedactColor }>({
+    style: 'solid',
+    color: '#1E293B',
+  });
+  const [spotlightStyle, setSpotlightStyle] = useState<{ dim: SpotlightDim; border: boolean }>({
+    dim: 'medium',
+    border: true,
   });
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
   const [instruction, setInstruction] = useState('');
@@ -638,7 +659,8 @@ export function App() {
   const handleAddBox = (rect: { x: number; y: number; width: number; height: number }) => {
     const createdId = createAnnotationId('box');
     commitAnnotations((prev) =>
-      addBox(prev, { id: createdId, ...rect, color: activeColor, withPin: true }).annotations,
+      addBox(prev, { id: createdId, ...rect, color: activeColor, ...boxStyle, withPin: true })
+        .annotations,
     );
     setSelectedId(createdId);
     setFocusRequestId(createdId);
@@ -647,21 +669,61 @@ export function App() {
   const handleAddArrow = (line: { x1: number; y1: number; x2: number; y2: number }) => {
     const createdId = createAnnotationId('arrow');
     commitAnnotations(
-      (prev) => addArrow(prev, { id: createdId, ...line, color: activeColor }).annotations,
+      (prev) =>
+        addArrow(prev, { id: createdId, ...line, color: activeColor, ...arrowStyle }).annotations,
     );
     setSelectedId(createdId);
   };
 
   const handleAddBlur = (rect: { x: number; y: number; width: number; height: number }) => {
     const createdId = createAnnotationId('blur');
-    commitAnnotations((prev) => addBlur(prev, { id: createdId, ...rect }).annotations);
+    commitAnnotations((prev) =>
+      addBlur(prev, { id: createdId, ...rect, ...redactStyle }).annotations,
+    );
     setSelectedId(createdId);
   };
 
   const handleAddSpotlight = (rect: { x: number; y: number; width: number; height: number }) => {
     const createdId = createAnnotationId('spot');
-    commitAnnotations((prev) => addSpotlight(prev, { id: createdId, ...rect }).annotations);
+    commitAnnotations((prev) =>
+      addSpotlight(prev, { id: createdId, ...rect, ...spotlightStyle }).annotations,
+    );
     setSelectedId(createdId);
+  };
+
+  const handleStyleAnnotation = (id: string, patch: Record<string, unknown>) => {
+    const target = annotations.find((a) => a.id === id);
+    if (!target) return;
+    if (
+      (target.kind === 'box' || target.kind === 'arrow' || target.kind === 'pin') &&
+      typeof patch.color === 'string'
+    ) {
+      setActiveColor(patch.color as AccentColor);
+    }
+    if (target.kind === 'box') {
+      setBoxStyle((prev) => ({
+        stroke: (patch.stroke as StrokeSize | undefined) ?? prev.stroke,
+        fill: (patch.fill as BoxFill | undefined) ?? prev.fill,
+      }));
+    } else if (target.kind === 'arrow') {
+      setArrowStyle((prev) => ({
+        stroke: (patch.stroke as StrokeSize | undefined) ?? prev.stroke,
+        dashed: (patch.dashed as boolean | undefined) ?? prev.dashed,
+      }));
+    } else if (target.kind === 'blur') {
+      setRedactStyle((prev) => ({
+        style: (patch.style as RedactStyle | undefined) ?? prev.style,
+        color: (patch.color as RedactColor | undefined) ?? prev.color,
+      }));
+    } else if (target.kind === 'spotlight') {
+      setSpotlightStyle((prev) => ({
+        dim: (patch.dim as SpotlightDim | undefined) ?? prev.dim,
+        border: (patch.border as boolean | undefined) ?? prev.border,
+      }));
+    }
+    commitAnnotations((prev) =>
+      prev.map((a) => (a.id === id ? ({ ...a, ...patch } as Annotation) : a)),
+    );
   };
 
   const handleAddText = (x: number, y: number): string => {
@@ -1006,6 +1068,7 @@ export function App() {
               onAddText={handleAddText}
               onUpdateText={handleUpdateText}
               onStyleText={handleStyleText}
+              onStyleAnnotation={handleStyleAnnotation}
               onDropEmptyText={handleDropEmptyText}
               onPickColorHex={handlePickColorHex}
               onApplyCrop={(rect) => void handleApplyCrop(rect)}

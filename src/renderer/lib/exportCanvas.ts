@@ -1,6 +1,8 @@
-import type { Annotation, ImageDocument } from '@shared/types';
+import { SPOTLIGHT_DIM_ALPHA, type Annotation, type ImageDocument, type StrokeSize } from '@shared/types';
 import { getExportScale, getTextFontSize, getTextPaint, TEXT_LAYOUT } from '@shared/textStyle';
 import { burnRedactions, loadImage } from './imageTransforms';
+
+const STROKE_MULT: Record<StrokeSize, number> = { s: 0.7, m: 1, l: 1.45 };
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -74,12 +76,18 @@ export async function renderAnnotatedPng(
       ctx.arcTo(sx, sy, sx + sw, sy, r);
       ctx.closePath();
     }
-    ctx.fillStyle = 'rgba(4, 6, 12, 0.74)';
+    const dimLevel = spotlights[spotlights.length - 1];
+    const alpha =
+      dimLevel && dimLevel.kind === 'spotlight'
+        ? SPOTLIGHT_DIM_ALPHA[dimLevel.dim ?? 'medium']
+        : SPOTLIGHT_DIM_ALPHA.medium;
+    ctx.fillStyle = `rgba(4, 6, 12, ${alpha})`;
     ctx.fill('evenodd');
 
-    // Subtle lift + crisp bright rim around each illuminated spotlight area so it pops on dark & light UIs
+    // Subtle lift + optional crisp bright rim around each illuminated spotlight area
     for (const sp of spotlights) {
       if (sp.kind !== 'spotlight') continue;
+      if (sp.border === false) continue;
       drawRoundedRect(ctx, sp.x * width, sp.y * height, sp.width * width, sp.height * height, 8 * scale);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
       ctx.fill();
@@ -97,12 +105,14 @@ export async function renderAnnotatedPng(
     const ry = ann.y * height;
     const rw = ann.width * width;
     const rh = ann.height * height;
-    const strokeW = Math.max(3, baseUnit * 0.16);
+    const strokeW = Math.max(2.5, baseUnit * 0.16 * STROKE_MULT[ann.stroke ?? 'm']);
 
     ctx.save();
     drawRoundedRect(ctx, rx, ry, rw, rh, 8 * scale);
-    ctx.fillStyle = `${ann.color}1A`;
-    ctx.fill();
+    if ((ann.fill ?? 'tint') === 'tint') {
+      ctx.fillStyle = `${ann.color}1A`;
+      ctx.fill();
+    }
     ctx.lineWidth = strokeW;
     ctx.strokeStyle = ann.color;
     ctx.stroke();
@@ -122,8 +132,9 @@ export async function renderAnnotatedPng(
     const x2 = ann.x2 * width;
     const y2 = ann.y2 * height;
     const angle = Math.atan2(y2 - y1, x2 - x1);
-    const strokeW = Math.max(4, baseUnit * 0.2);
-    const headLen = Math.max(16, baseUnit * 0.95);
+    const mult = STROKE_MULT[ann.stroke ?? 'm'];
+    const strokeW = Math.max(3, baseUnit * 0.2 * mult);
+    const headLen = Math.max(14, baseUnit * 0.95 * (0.85 + 0.15 * mult));
 
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
@@ -133,6 +144,9 @@ export async function renderAnnotatedPng(
     // White outline for crisp contrast against dark or light UIs
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (ann.dashed) {
+      ctx.setLineDash([strokeW * 2.4, strokeW * 1.8]);
+    }
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2 - Math.cos(angle) * (headLen * 0.65), y2 - Math.sin(angle) * (headLen * 0.65));
@@ -143,6 +157,7 @@ export async function renderAnnotatedPng(
     ctx.strokeStyle = ann.color;
     ctx.lineWidth = strokeW;
     ctx.stroke();
+    ctx.setLineDash([]);
 
     // Arrowhead triangle
     ctx.beginPath();
