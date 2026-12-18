@@ -13,6 +13,7 @@
   --text-secondary: #525866;
   --text-muted: #8B92A5;
   --dot-grid: rgba(17, 19, 24, 0.08);
+  --stage-ring: rgba(17, 19, 24, 0.09);
   --accent-primary: #F43F5E;
   --accent-primary-hover: #E11D48;
   color-scheme: light;
@@ -31,6 +32,7 @@
   --text-secondary: #A1A9BC;
   --text-muted: #6C7488;
   --dot-grid: rgba(255, 255, 255, 0.065);
+  --stage-ring: rgba(255, 255, 255, 0.12);
   --accent-primary: #F43F5E;
   --accent-primary-hover: #FB7185;
   color-scheme: dark;

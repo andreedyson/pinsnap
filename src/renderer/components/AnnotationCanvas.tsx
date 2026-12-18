@@ -548,7 +548,7 @@ export function AnnotationCanvas({
             height: displayH,
             cursor: shapeDrag?.cursor,
             boxShadow:
-              '0 20px 50px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(128, 128, 140, 0.18)',
+              '0 22px 54px -14px rgba(0, 0, 0, 0.36), 0 0 0 1px var(--stage-ring)',
           }}
         >
           <img
@@ -1173,6 +1173,7 @@ export function AnnotationCanvas({
         canRedo={canRedo}
         onUndo={onUndo}
         onRedo={onRedo}
+        hasSelection={Boolean(selectedId)}
       />
     </div>
   );

@@ -6,7 +6,6 @@ import {
   Copy,
   Download,
   Image as ImageIcon,
-  MapPin,
   Trash2,
 } from 'lucide-react';
 import { getNumberedItems } from '@shared/pins';
@@ -93,7 +92,7 @@ export function PromptSidebar({
 
   return (
     <aside
-      className="w-[312px] shrink-0 h-full flex flex-col border-l select-none"
+      className="w-[300px] shrink-0 h-full flex flex-col border-l select-none"
       style={{
         backgroundColor: 'var(--surface-panel)',
         borderColor: 'var(--border-subtle)',
@@ -105,7 +104,10 @@ export function PromptSidebar({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-[13.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+          <h2
+            className="text-[13px] font-semibold tracking-tight"
+            style={{ color: 'var(--text-primary)' }}
+          >
             Pin Notes
           </h2>
           <span
@@ -130,7 +132,7 @@ export function PromptSidebar({
             }
           }}
           placeholder="Overall goal (optional)…"
-          className="w-full h-8 px-2.5 rounded-lg text-[12.5px] border outline-none transition-colors select-text"
+          className="w-full h-8 px-2.5 rounded-lg text-[12.5px] border outline-none transition-colors select-text focus:border-[#F43F5E]/60"
           style={{
             backgroundColor: 'var(--surface-canvas)',
             borderColor: 'var(--border-subtle)',
@@ -138,8 +140,8 @@ export function PromptSidebar({
           }}
         />
 
-        {/* Quick 1-click Prompt Presets */}
-        <div className="flex flex-wrap gap-1.5">
+        {/* Balanced 2x2 Quick Prompt Presets */}
+        <div className="grid grid-cols-2 gap-1.5">
           {PROMPT_PRESETS.map((preset) => {
             const active = instruction.trim() === preset.instruction;
             return (
@@ -147,9 +149,9 @@ export function PromptSidebar({
                 key={preset.id}
                 type="button"
                 onClick={() => onInstructionChange(active ? '' : preset.instruction)}
-                className="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer"
+                className="h-7 px-2 rounded-lg text-[11.5px] font-medium whitespace-nowrap border transition-colors cursor-pointer text-center hover:bg-black/4 dark:hover:bg-white/6"
                 style={{
-                  backgroundColor: active ? '#F43F5E1A' : 'var(--surface-canvas)',
+                  backgroundColor: active ? '#F43F5E18' : 'var(--surface-canvas)',
                   borderColor: active ? '#F43F5E' : 'var(--border-subtle)',
                   color: active ? '#F43F5E' : 'var(--text-secondary)',
                 }}
@@ -162,24 +164,95 @@ export function PromptSidebar({
       </div>
 
       {/* Numbered Pin Notes List */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
+      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2">
         {numberedItems.length === 0 ? (
-          <div className="py-12 px-4 text-center space-y-2">
-            <div
-              className="w-9 h-9 rounded-full mx-auto flex items-center justify-center"
-              style={{
-                backgroundColor: 'var(--surface-canvas)',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <MapPin className="w-4 h-4" />
+          <div className="h-full flex flex-col justify-center px-1.5 py-6">
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <p
+                  className="text-[13px] font-semibold tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Ready to annotate
+                </p>
+                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  Mark up the screenshot and turn your feedback into a clean prompt.
+                </p>
+              </div>
+
+              <ol className="space-y-2.5">
+                <li className="flex items-start gap-2.5">
+                  <span
+                    className="w-5 h-5 mt-0.5 rounded-full text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0 text-white"
+                    style={{ backgroundColor: 'var(--accent-primary)' }}
+                  >
+                    1
+                  </span>
+                  <div className="text-[12px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                    <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                      Click anywhere
+                    </span>{' '}
+                    to drop a numbered pin and describe what should change.
+                  </div>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span
+                    className="w-5 h-5 mt-0.5 rounded-full text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0 border"
+                    style={{
+                      backgroundColor: 'var(--surface-canvas)',
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    2
+                  </span>
+                  <div className="text-[12px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                    Use the dock below for{' '}
+                    <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                      Box, Arrow, or Redact
+                    </span>
+                    . Select and press{' '}
+                    <kbd
+                      className="px-1 py-px rounded text-[10px] font-mono border"
+                      style={{
+                        backgroundColor: 'var(--surface-canvas)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      Del
+                    </kbd>{' '}
+                    to remove.
+                  </div>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span
+                    className="w-5 h-5 mt-0.5 rounded-full text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0 border"
+                    style={{
+                      backgroundColor: 'var(--surface-canvas)',
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    3
+                  </span>
+                  <div className="text-[12px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                    Press{' '}
+                    <kbd
+                      className="px-1 py-px rounded text-[10px] font-mono border"
+                      style={{
+                        backgroundColor: 'var(--surface-canvas)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {isMac ? '⌘↵' : 'Ctrl+↵'}
+                    </kbd>{' '}
+                    to copy the prompt and paste it into your AI assistant.
+                  </div>
+                </li>
+              </ol>
             </div>
-            <p className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-              No pins yet
-            </p>
-            <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Click anywhere on the screenshot to drop Pin #1 and write what you want changed.
-            </p>
           </div>
         ) : (
           numberedItems.map((item) => {
@@ -192,7 +265,7 @@ export function PromptSidebar({
                 onMouseEnter={() => onHoverChange(item.id)}
                 onMouseLeave={() => onHoverChange(null)}
                 onClick={() => onSelectChange(item.id)}
-                className="rounded-xl p-3 border transition-colors"
+                className="group rounded-xl p-3 border transition-colors"
                 style={{
                   backgroundColor: isHighlighted ? 'var(--surface-hover)' : 'var(--surface-canvas)',
                   borderColor: isHighlighted ? item.color : 'var(--border-subtle)',
@@ -216,8 +289,10 @@ export function PromptSidebar({
                       e.stopPropagation();
                       onDeleteAnnotation(item.id);
                     }}
-                    title="Delete pin"
-                    className="w-6 h-6 rounded-md flex items-center justify-center opacity-50 hover:opacity-100 hover:text-rose-500 transition-colors cursor-pointer"
+                    title="Delete pin (Del)"
+                    className={`w-6 h-6 rounded-md flex items-center justify-center hover:text-rose-500 transition-opacity cursor-pointer ${
+                      isHighlighted ? 'opacity-70 hover:opacity-100' : 'opacity-0 group-hover:opacity-70 hover:opacity-100'
+                    }`}
                     style={{ color: 'var(--text-muted)' }}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -303,7 +378,7 @@ export function PromptSidebar({
             ) : (
               <>
                 <Copy className="w-3 h-3" />
-                <span>Copy Text</span>
+                <span>Copy prompt</span>
               </>
             )}
           </button>
@@ -361,30 +436,32 @@ export function PromptSidebar({
           disabled={!hasImage || isExporting}
           onClick={onCopyPromptAndSave}
           title="Saves the annotated PNG to ~/Pictures/PinSnap and copies the structured prompt + file path"
-          className="w-full h-9.5 px-3.5 rounded-lg text-[13px] font-semibold text-white flex items-center justify-between transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default shadow-xs hover:brightness-105"
+          className="w-full h-10 px-3.5 rounded-xl text-[13px] font-semibold text-white flex items-center justify-between transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:brightness-105"
           style={{
             backgroundColor: 'var(--accent-primary)',
+            boxShadow:
+              'inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(244, 63, 94, 0.22)',
           }}
         >
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
             <Copy className="w-3.5 h-3.5" />
             <span>Copy Prompt for AI</span>
           </span>
-          <kbd className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-white/18 text-white/95">
+          <kbd className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-black/20 border border-white/15 text-white/95">
             {isMac ? '⌘↵' : 'Ctrl+↵'}
           </kbd>
         </button>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             disabled={!hasImage || isExporting}
             onClick={onCopyImage}
-            className="h-8 px-2.5 rounded-lg text-[12px] font-medium border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/8"
+            className="h-8 px-2.5 rounded-lg text-[12px] font-medium whitespace-nowrap border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/8"
             style={{
-              backgroundColor: 'var(--surface-elevated)',
+              backgroundColor: 'var(--surface-canvas)',
               borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
+              color: 'var(--text-secondary)',
             }}
           >
             <ImageIcon className="w-3.5 h-3.5" />
@@ -395,11 +472,11 @@ export function PromptSidebar({
             type="button"
             disabled={!hasImage || isExporting}
             onClick={onSaveDialog}
-            className="h-8 px-2.5 rounded-lg text-[12px] font-medium border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/8"
+            className="h-8 px-2.5 rounded-lg text-[12px] font-medium whitespace-nowrap border flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/8"
             style={{
-              backgroundColor: 'var(--surface-elevated)',
+              backgroundColor: 'var(--surface-canvas)',
               borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
+              color: 'var(--text-secondary)',
             }}
           >
             <Download className="w-3.5 h-3.5" />
