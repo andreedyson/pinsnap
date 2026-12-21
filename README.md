@@ -80,7 +80,7 @@ Open PinSnap to capture, paste, reopen a recent screenshot, or load the built-in
 - **OCR (`Copy Text`):** Extracts text from the screenshot as Markdown using native Apple Vision on macOS or Windows OCR.
 - **AI Prompt Composer & Exports**
   - Optional overall goal, 4 quick presets, and 3 prompt formats (**Agent**, **Bullets**, **Compact**) with 3×3 region labels (`top-left`, `center`, `bottom-right`).
-  - One-click **Copy Prompt for AI** (`⌘↵`), **Copy Image** (`⌘⇧C`), and **Save PNG** (`⌘S`).
+  - One-click **Copy Prompt for AI** (`⌘↵`), **Copy Image** (`⌘C` or `⌘⇧C`), and **Save PNG** (`⌘S`).
 - **Storage & Native Footprint**
   - Auto-cleanup keeps the latest `30` saved PNGs by default (configurable to `15`, `30`, `50`, or `All`, plus a 1-click **Clear** in Settings).
   - Exports up to `2400px` on the long edge, lives in the menu bar / system tray when idle, and supports Light and Dark mode.
