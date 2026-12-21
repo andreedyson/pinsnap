@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { EyeOff, Loader2, ShieldAlert } from 'lucide-react';
+import { Check, EyeOff, Loader2, ShieldAlert } from 'lucide-react';
 import { remapAnnotationsForCrop, type CropRect } from '@shared/crop';
 import type { ArrowLine } from '@shared/rects';
 import {
@@ -120,7 +120,11 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [statusBanner, setStatusBanner] = useState<{ text: string; tone?: 'ok' | 'err' } | null>(
+  const [statusBanner, setStatusBanner] = useState<{
+    id: number;
+    text: string;
+    tone?: 'ok' | 'err';
+  } | null>(
     null,
   );
 
@@ -189,9 +193,11 @@ export function App() {
   }, [doc, annotations, instruction, scan, keepHistory]);
 
   const flashStatus = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
-    setStatusBanner({ text, tone });
+    // A fresh id restarts the timer even when the same message repeats
+    const id = Date.now() + Math.random();
+    setStatusBanner({ id, text, tone });
     setTimeout(() => {
-      setStatusBanner((curr) => (curr?.text === text ? null : curr));
+      setStatusBanner((curr) => (curr?.id === id ? null : curr));
     }, 2600);
   }, []);
 
@@ -521,6 +527,18 @@ export function App() {
     }
   }, [doc, annotations, isExporting, isBlockedByScan, flashStatus]);
 
+  // Native text copies (selected text, inputs) get the same confirmation
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent) => {
+      const target = e.target as HTMLInputElement | HTMLTextAreaElement | null;
+      const fieldSelection =
+        target && 'selectionStart' in target && target.selectionStart !== target.selectionEnd;
+      if (fieldSelection || window.getSelection()?.toString()) flashStatus('Copied to clipboard');
+    };
+    document.addEventListener('copy', onCopy);
+    return () => document.removeEventListener('copy', onCopy);
+  }, [flashStatus]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -541,6 +559,16 @@ export function App() {
       if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         void handleCopyImage();
+        return;
+      }
+
+      // Plain ⌘C / Ctrl+C copies the annotated image unless text is selected or being edited
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
+        const hasSelection = Boolean(window.getSelection()?.toString());
+        if (!isTyping && !hasSelection && doc) {
+          e.preventDefault();
+          void handleCopyImage();
+        }
         return;
       }
 
@@ -589,6 +617,7 @@ export function App() {
     handleCopyImage,
     handleSaveDialog,
     handleUndo,
+    doc,
     handleRedo,
     selectedId,
     settingsOpen,
@@ -1100,7 +1129,10 @@ export function App() {
               onCopyPromptAndSave={() => void handleCopyPromptAndSave()}
               onSaveDialog={() => void handleSaveDialog()}
               onCopyPromptOnly={(text) => {
-                void window.pinsnap?.copyText(text);
+                void window.pinsnap?.copyText(text).then((res) => {
+                  if (res?.ok) flashStatus('Copied prompt to clipboard');
+                  else flashStatus('Failed to copy prompt', 'err');
+                });
               }}
             />
           </>
@@ -1176,12 +1208,18 @@ export function App() {
       {/* Subtle floating status confirmation pill (top-center so it never collides with the bottom Tool Dock) */}
       {statusBanner && (
         <div
-          className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full text-[12px] font-medium shadow-lg border transition-all ${
+          key={statusBanner.id}
+          role="status"
+          aria-live="polite"
+          className={`status-toast fixed top-14 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-medium shadow-lg border ${
             statusBanner.tone === 'err'
               ? 'bg-rose-600 text-white border-rose-500'
               : 'bg-[#14171F]/95 text-white border-white/15 backdrop-blur-md'
           }`}
         >
+          {statusBanner.tone !== 'err' && /copied/i.test(statusBanner.text) && (
+            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden />
+          )}
           {statusBanner.text}
         </div>
       )}
