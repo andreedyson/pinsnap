@@ -287,13 +287,19 @@ export function App() {
           failed = true;
         }
       }
-      const combined = before
-        ? await composeSideBySide(
+      let combined: ImageDocument | null = null;
+      if (before) {
+        try {
+          combined = await composeSideBySide(
             await burnRedactions(before, foundBefore),
             await burnRedactions(nextDoc, found),
             ['BEFORE', 'AFTER'],
-          )
-        : null;
+          );
+        } catch (err) {
+          // Fall back to the new shot alone rather than leaving the check running
+          console.error('Could not build the before/after image', err);
+        }
+      }
       if (sessionRef.current !== session) return;
 
       // An image that could not be checked is never written to history
